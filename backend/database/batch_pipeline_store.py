@@ -19,7 +19,7 @@ from google.api_core.exceptions import AlreadyExists, FailedPrecondition, Aborte
 from config.firestore_read_levers import lever_enabled
 from config import batch_pipeline_packing as batch_packing
 from config.batch_pipeline_protected_share import (
-    DEADLINE_SECONDS,
+    lower_bound as protected_lower_bound,
     MAX_DURATION_SECONDS,
     READY_PAGE_SIZE,
     RETRY_PAGE_SIZE,
@@ -451,6 +451,9 @@ class FirestoreStore:
 
     def oldest_admissible_ready(self, priority: int, now: float) -> float | None:
         return oldest_admissible_ready(self.client, self.namespace, priority, now)
+
+    def aged_ready(self, now: float, limit: int) -> list[dict[str, Any]]:
+        return aged_ready(self.client, self.namespace, now, limit)
 
     def control_candidate(self, priority: int, pool: str, now: float, *, worker_id: str = '', exclude=()) -> str | None:
         return control_candidate(self.client, self.namespace, priority, pool, now, worker_id=worker_id, exclude=exclude)
@@ -887,7 +890,7 @@ def protected_capture_page(
     if priority is not None:
         query = query.where('priority', '==', priority)
     query = (
-        query.where('capture_at', '>=', now - DEADLINE_SECONDS - MAX_DURATION_SECONDS)
+        query.where('capture_at', '>=', protected_lower_bound(now) - MAX_DURATION_SECONDS)
         .where('capture_at', '<=', now)
         .order_by('capture_at', direction='DESCENDING')
         .order_by('segment_id', direction='DESCENDING')
@@ -1071,6 +1074,28 @@ def oldest_admissible_ready(client: Any, namespace: str, priority: int, now: flo
         if is_admissible_ready(job, now):
             return job['enqueued_at']
     return None
+
+
+# Bounded prefix the vendor overflow pump reads per pass (at most one pass per 5 s fleet-wide).
+AGED_READY_SCAN_LIMIT = 100
+
+
+def aged_ready(client: Any, namespace: str, now: float, limit: int) -> list[dict[str, Any]]:
+    """Overflow-stamped ready jobs never offered to GPU admission whose overflow is due, oldest first.
+
+    Only stamped units carry ``overflow_due_at``, so units that may never move cannot fill the prefix. The pump
+    re-checks admissibility and the wait, and every move re-checks the row in its own transaction.
+    """
+    docs = (
+        client.collection(f'{namespace}_jobs')
+        .where('state', '==', 'ready')
+        .where('compute_decision.outcome', '==', 'unattempted')
+        .where('overflow_due_at', '<=', now)
+        .order_by('overflow_due_at')
+        .limit(max(1, min(limit, AGED_READY_SCAN_LIMIT)))
+        .stream()
+    )
+    return [doc.to_dict() for doc in docs]
 
 
 def oldest(client: Any, namespace: str, priority: int, *, ready_only: bool = False) -> float | None:
