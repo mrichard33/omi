@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:omi/app_globals.dart';
 import 'package:omi/backend/http/shared.dart';
+import 'package:omi/backend/http/api/sync_job_cancel.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/conversation.dart';
 import 'package:omi/services/connectivity_service.dart';
@@ -891,10 +892,13 @@ class SyncProvider extends ChangeNotifier implements IWalServiceListener, IWalSy
     return await _walService.getSyncs().getWalStats();
   }
 
-  Future<void> deleteWal(Wal wal) async {
+  /// Deletes [wal]. For an uploaded recording the result is the server's answer to cancelling its
+  /// job; [SyncJobCancelOutcome.alreadyProcessed] means its conversation must be deleted instead.
+  Future<SyncJobCancelResult?> deleteWal(Wal wal) async {
     final generation = _sessionGeneration;
     try {
-      await _walService.getSyncs().deleteWal(wal);
+      final result = await _walService.getSyncs().deleteWal(wal);
+      return result is SyncJobCancelResult ? result : null;
     } finally {
       await _refreshWals(generation);
     }
@@ -1074,6 +1078,14 @@ class SyncProvider extends ChangeNotifier implements IWalServiceListener, IWalSy
         .releaseDrainedDeviceAudioForUpload()
         .then<void>((_) {}, onError: (Object e) => Logger.debug('SyncProvider: drained audio release failed: $e'));
     await syncWals();
+  }
+
+  /// "Use this month's minutes" (phone-first free tier, SCA-6157 C): recordings the server kept on
+  /// this phone go back to the ordinary cloud upload path and a sync starts. Returns how many moved.
+  Future<int> uploadPhoneKeptAudio() async {
+    final released = await _walService.getSyncs().phone.releaseKeptAudioForUpload();
+    if (released > 0) await syncWals();
+    return released;
   }
 
   Future<void> syncWals({WakeTrigger trigger = WakeTrigger.userRetry}) async {

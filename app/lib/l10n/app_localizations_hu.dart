@@ -219,6 +219,36 @@ class AppLocalizationsHu extends AppLocalizations {
   String get tapSyncToStart => 'Érintsd meg a Szinkronizálást az indításhoz';
 
   @override
+  String get pendantStopQuestionTitle => 'Why did you stop wearing your pendant?';
+
+  @override
+  String get pendantStopReasonUncomfortable => 'Uncomfortable to wear';
+
+  @override
+  String get pendantStopReasonHabit => 'I forgot or never got into the habit';
+
+  @override
+  String get pendantStopReasonCharging => 'Charging is a hassle';
+
+  @override
+  String get pendantStopReasonValue => 'Not useful enough';
+
+  @override
+  String get pendantStopReasonDevice => 'A device problem';
+
+  @override
+  String get pendantStopReasonOther => 'Other';
+
+  @override
+  String get pendantStopOptionalNote => 'Add a note (optional)';
+
+  @override
+  String get pendantStopSendNote => 'Send note';
+
+  @override
+  String get pendantStopQuestionThanks => 'Thanks for sharing your feedback';
+
+  @override
   String get pendantNotConnected => 'A medál nincs csatlakoztatva. Csatlakoztasd a szinkronizáláshoz.';
 
   @override
@@ -11769,12 +11799,6 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
-  String get selectPeople => 'Személyek kiválasztása';
-
-  @override
-  String get cleanUpEllipsis => 'Takarítás…';
-
-  @override
   String cleanUpUnsureCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -13311,6 +13335,9 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get paywallTrialFeatureModels => 'A legújabb AI modellek';
+
+  @override
+  String get paywallTrialProofLabel => 'Mit mondanak mások';
 
   @override
   String get paywallTrialFeatureAsk => 'Unlimited Ask Omi';
@@ -15363,6 +15390,27 @@ class AppLocalizationsHu extends AppLocalizations {
       'This recording is older than Omi\'s sync window, so Omi can\'t transcribe it. Download the audio to keep it, then delete it here.';
 
   @override
+  String freeMinutesUsedTitle(int used, int limit) {
+    final intl.NumberFormat usedNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String usedString = usedNumberFormat.format(used);
+    final intl.NumberFormat limitNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String limitString = limitNumberFormat.format(limit);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      limit,
+      locale: localeName,
+      other: '$limitString ingyenes perc',
+      one: '$limitString ingyenes perc',
+    );
+    return '$usedString/$_temp0 felhasználva';
+  }
+
+  @override
+  String freeMinutesResets(String date) {
+    return 'Újraindul: $date';
+  }
+
+  @override
   String freeCapTitle(int minutes) {
     return 'Felhasználtad a havi $minutes percet';
   }
@@ -15708,6 +15756,24 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get firmwareSyncRecordingsFirstMessage =>
       'Néhány felvétel még az eszközödön van. Várd meg, amíg a telefonodra szinkronizálásuk befejeződik, majd indítsd el a frissítést.';
+
+  @override
+  String get deleteFromServerTitle => 'Törlés mindenhonnan?';
+
+  @override
+  String get deleteFromServerMessage =>
+      'Ez a felvétel fel van töltve, de még nincs átírva. A törlés az Omi szerverein lévő példányt is véglegesen eltávolítja, így soha nem lesz átírva. Ez nem vonható vissza.';
+
+  @override
+  String get deletedRecordingAlreadyTranscribed => 'Már át lett írva. Az eltávolításhoz töröld a beszélgetését.';
+
+  @override
+  String get deletedRecordingWillBeProcessed =>
+      'A felvétel feldolgozása folytatódik. A beszélgetést törölheted, miután megjelent.';
+
+  @override
+  String get deleteRecordingKeepsConversation =>
+      'Az itteni törlés eltávolítja a másolatot a telefonról. A már átírt felvételekhez tartozó beszélgetések megmaradnak.';
 
   @override
   String get batteryRestartToRefresh => 'Indítsa újra az Omit a frissítéshez';
@@ -16332,4 +16398,276 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get pairingNewDeviceHint =>
       'Nincs a listában? Kapcsold be, tartsd közel a telefonhoz, majd párosítsd új eszközként.';
+
+  @override
+  String get voiceSetupTitle => 'Tanítsd meg Ominek a hangok felismerését';
+
+  @override
+  String voiceSetupProgress(int done, int total) {
+    return '$done/$total kész';
+  }
+
+  @override
+  String get voiceSetupReadyTitle => 'A hangfelismerés be van kapcsolva';
+
+  @override
+  String voiceSetupReadyCount(int count, int total) {
+    return 'Az Omi által felismert hangok: $count/$total';
+  }
+
+  @override
+  String get voiceSetupOwnVoice => 'A hangod';
+
+  @override
+  String get voiceSetupOwnVoiceDone => 'Omi felismeri a hangodat';
+
+  @override
+  String get voiceSetupOwnVoiceTodo => 'Így Omi nem téveszt össze senki mással';
+
+  @override
+  String get voiceSetupCloudAudio => 'Felhőbeli hang';
+
+  @override
+  String get voiceSetupCloudAudioDone => 'A felvételek mentésre kerülnek, hogy Omi tanulhasson belőlük';
+
+  @override
+  String get voiceSetupCloudAudioTodo => 'Omi a mentett felvételekből tanulja meg az egyes hangokat';
+
+  @override
+  String get voiceSetupRemember => 'Jegyezd meg azoknak a hangját, akiket megnevezel';
+
+  @override
+  String get voiceSetupRememberDone => 'Omi rövid hangmintát őriz meg minden megnevezett személyről';
+
+  @override
+  String get voiceSetupRememberTodo => 'Omi rövid hangmintát őriz meg, amikor megnevezel valakit';
+
+  @override
+  String get voiceSetupTurnOn => 'Bekapcsolás';
+
+  @override
+  String get voiceSetupTeach => 'Tanítsd Omit';
+
+  @override
+  String voiceBlockerRememberDetail(String name) {
+    return 'Kapcsold be, hogy Omi legközelebb felismerje $name hangját.';
+  }
+
+  @override
+  String get voiceBlockerCloudTitle => 'A felhőbeli hang ki van kapcsolva';
+
+  @override
+  String voiceBlockerCloudDetail(String name) {
+    return 'Omi a mentett felvételekből tanulja meg a hangokat. Kapcsold be a felhőbeli hangot, hogy felismerje $name hangját.';
+  }
+
+  @override
+  String get voiceNotSaved => 'A hang nem lett mentve';
+
+  @override
+  String get personVoiceSection => 'Hang';
+
+  @override
+  String personVoiceRecognized(String name) {
+    return 'Omi felismeri $name hangját';
+  }
+
+  @override
+  String personVoiceLearning(String name) {
+    return 'Omi éppen $name hangját tanulja…';
+  }
+
+  @override
+  String get personVoiceNoSample => 'Még nincs hangminta';
+
+  @override
+  String personVoiceNoSampleDetail(String name) {
+    return 'Jelöld meg a $name nevű személyt egy beszélgetésben, és Omi megőriz róla egy rövid hangmintát.';
+  }
+
+  @override
+  String personVoiceNeedsSeconds(int seconds, String name) {
+    return 'Még körülbelül $seconds s tiszta beszéd $name részéről elég lesz.';
+  }
+
+  @override
+  String confidenceNextVoiceSetup(String name) {
+    return 'Ominak $name hangmintájára is szüksége van. Előbb fejezd be a hang beállítását a Személyek oldalon.';
+  }
+
+  @override
+  String confidenceNextVoiceLabel(String name) {
+    return 'Ominak $name hangmintájára is szüksége van. Nevezd meg egy beszélgetésben.';
+  }
+
+  @override
+  String peopleDeletePartial(int deleted, int total) {
+    return 'Nem sikerült mindenkit törölni: $deleted/$total törölve. Próbáld újra a többivel.';
+  }
+
+  @override
+  String get voiceProfileEndToTeach =>
+      'Omi éppen egy beszélgetést rögzít. Fejezd be, és Omi a szokásos módon menti, majd figyelni kezdi a hangodat.';
+
+  @override
+  String get voiceProfileEndAndTeach => 'Beszélgetés befejezése és tanítás';
+
+  @override
+  String get voiceProfileCouldNotEnd => 'Nem sikerült befejezni a beszélgetést. Próbáld újra.';
+
+  @override
+  String get voiceSetupReadyEmpty => 'Nevezz meg valakit egy beszélgetésben, és Omi megtanulja felismerni a hangját';
+
+  @override
+  String get storageOnThisPhone => 'Ezen a telefonon';
+
+  @override
+  String get storageOnYourOmi => 'Az Omi eszközödön';
+
+  @override
+  String storageOnPhoneAndOmi(String phone, String device) {
+    return 'Ezen a telefonon $phone · Az Omi eszközödön $device';
+  }
+
+  @override
+  String storageDeletePendingTitle(String duration) {
+    return '$duration hanganyag törlése?';
+  }
+
+  @override
+  String phoneKeptAudioTitle(String duration) {
+    return '$duration a telefonodon';
+  }
+
+  @override
+  String get phoneKeptAudioSubtitle =>
+      'Túllépi az e havi felhőperceket. A telefonod töltés közben ingyen leírja a felvételt.';
+
+  @override
+  String get phoneKeptAudioTranscribing => 'Átírás ezen a telefonon…';
+
+  @override
+  String get phoneKeptAudioSettingUp => 'Telefonos átírás előkészítése';
+
+  @override
+  String get phoneKeptAudioWaitingForWifi => 'Csatlakozz Wi-Fi-hez a telefonos átírás beállításához';
+
+  @override
+  String get phoneKeptAudioUnsupported =>
+      'Ez a telefon nem tudja átírni. Használd fel az e havi perceket, vagy válts magasabb csomagra.';
+
+  @override
+  String get processOnPhoneNow => 'Átírás most a telefonon';
+
+  @override
+  String get useThisMonthsMinutes => 'E havi percek felhasználása';
+
+  @override
+  String get phoneKeptUploadStarted => 'Feltöltés e havi percekkel';
+
+  @override
+  String cloudHeldAudioTitle(String duration) {
+    return '$duration várakozik';
+  }
+
+  @override
+  String get cloudHeldAudioBody => 'Az azonnali feldolgozás e havi perceket használ, a legújabb felvételekkel kezdve.';
+
+  @override
+  String get cloudHeldAudioProcessing => 'Feldolgozás';
+
+  @override
+  String heldProcessStarted(String duration) {
+    return '$duration feldolgozása';
+  }
+
+  @override
+  String heldProcessPartial(String processed, String left) {
+    return '$processed feldolgozása. $left nem fért bele az e havi percekbe.';
+  }
+
+  @override
+  String get heldProcessNoMinutes => 'Nem maradt több perc erre a hónapra';
+
+  @override
+  String get heldProcessNothingWaiting => 'Nincs feldolgozásra váró felvétel';
+
+  @override
+  String get onTheWayCloudHeldTitle => 'A perceid megújulására vár';
+
+  @override
+  String cloudHeldAudioStatus(String date) {
+    return 'A perceid megújulása után, $date dátumától ingyen dolgozzuk fel';
+  }
+
+  @override
+  String heldProcessesFreeAfter(String date) {
+    return '$date után ingyen dolgozzuk fel';
+  }
+
+  @override
+  String heldConversationBody(String date) {
+    return 'A perceid megújulása után, $date dátumától ingyen dolgozzuk fel. Feldolgozhatod most e havi percekkel, vagy magasabb csomagra válthatsz.';
+  }
+
+  @override
+  String onTheWayCloudHeldSubtitle(String date) {
+    return '$date után ingyen dolgozzuk fel, vagy válts magasabb csomagra az azonnali feldolgozáshoz';
+  }
+
+  @override
+  String get onDeviceChargingOnly => 'Letöltés csak töltés közben';
+
+  @override
+  String get onDeviceModelChoice => 'Modell';
+
+  @override
+  String get onDeviceModelChoiceBody =>
+      'A modellek különböző nyelveket támogatnak. Csak a használt modell töltődik le.';
+
+  @override
+  String get onDeviceModelAuto => 'Automatikus';
+
+  @override
+  String onDeviceModelAutoValue(String model) {
+    return 'Automatikus ($model)';
+  }
+
+  @override
+  String onDeviceModelAutoBody(String model) {
+    return 'A modellt a leiratozás nyelve alapján választja ki. Nálad a $model modell van használatban.';
+  }
+
+  @override
+  String get onDeviceModelParakeetBody =>
+      '25 európai nyelv, köztük az angol, a spanyol, a francia, a német, az olasz, a portugál, a lengyel, a holland, az orosz és az ukrán.';
+
+  @override
+  String get onDeviceModelSenseVoiceBody => 'Kínai, kantoni, japán, koreai és angol.';
+
+  @override
+  String get onDeviceModelWhisperSmallBody =>
+      'Közel 100 nyelv. Akkor használd, ha a többi modell nem támogatja a nyelvedet.';
+
+  @override
+  String get onDeviceModelWhisperBaseBody => 'Közel 100 nyelv. Kisebb és gyorsabb, de kevésbé pontos.';
+
+  @override
+  String get onDeviceModelLowMemory =>
+      'Ezen a telefonon kevesebb mint 6 GB memória van, ezért a nagyobb modellek helyett a Whisper base modellt használja.';
+
+  @override
+  String get onDeviceModelSwitchTitle => 'Beszédmodell váltása?';
+
+  @override
+  String onDeviceModelSwitchMessage(String model, String size) {
+    return 'A jelenlegi modell törlődik erről a telefonról, és letöltődik a(z) $model ($size) modell.';
+  }
+
+  @override
+  String get onDeviceModelSwitch => 'Váltás';
+
+  @override
+  String get firmwareBatteryNeedsCharger =>
+      'A frissítéshez helyezze az Omi eszközt a töltőjére. Az akkumulátor kijelzett értéke elavult lehet.';
 }

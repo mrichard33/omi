@@ -3967,7 +3967,8 @@
             "free_cap",
             "on_phone_banner",
             "held_recording",
-            "held_recording_detail"
+            "held_recording_detail",
+            "free_minutes_warning"
           ]
         },
         "currentPlan": {
@@ -4073,7 +4074,8 @@
             "free_cap",
             "on_phone_banner",
             "held_recording",
-            "held_recording_detail"
+            "held_recording_detail",
+            "free_minutes_warning"
           ]
         }
       },
@@ -4757,7 +4759,8 @@
             "free_cap",
             "on_phone_banner",
             "held_recording",
-            "held_recording_detail"
+            "held_recording_detail",
+            "free_minutes_warning"
           ]
         }
       },
@@ -4854,6 +4857,24 @@
         "trial": {
           "type": "bool",
           "wire_name": "trial"
+        }
+      },
+      "consumers": [
+        "mobile-instrumentation-presence"
+      ],
+      "correlation": null
+    },
+    {
+      "id": "paywallProofShown",
+      "wire_name": "Paywall Proof Shown",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {
+        "quotes": {
+          "type": "int",
+          "wire_name": "quotes"
         }
       },
       "consumers": [
@@ -5499,6 +5520,60 @@
       "correlation": null
     },
     {
+      "id": "planMinutesWarningShown",
+      "wire_name": "Plan Minutes Warning Shown",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {
+        "threshold": {
+          "type": "int",
+          "wire_name": "threshold"
+        }
+      },
+      "consumers": [
+        "plan-minutes-warning"
+      ],
+      "correlation": null
+    },
+    {
+      "id": "planMinutesWarningTapped",
+      "wire_name": "Plan Minutes Warning Tapped",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {
+        "threshold": {
+          "type": "int",
+          "wire_name": "threshold"
+        }
+      },
+      "consumers": [
+        "plan-minutes-warning"
+      ],
+      "correlation": null
+    },
+    {
+      "id": "planMinutesWarningDismissed",
+      "wire_name": "Plan Minutes Warning Dismissed",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {
+        "threshold": {
+          "type": "int",
+          "wire_name": "threshold"
+        }
+      },
+      "consumers": [
+        "plan-minutes-warning"
+      ],
+      "correlation": null
+    },
+    {
       "id": "mobileDeviceHealthDailyRingRead",
       "wire_name": "Mobile Device Health Daily",
       "status": "active",
@@ -5879,7 +5954,8 @@
             "charging_low",
             "first_pairing",
             "long_charge",
-            "flat"
+            "flat",
+            "unconfirmed"
           ]
         }
       },
@@ -6166,6 +6242,76 @@
         "type": "random_attempt_id",
         "field": "correlation_id"
       }
+    },
+    {
+      "id": "pendantStopQuestionShown",
+      "wire_name": "Pendant Stop Question Shown",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {},
+      "consumers": [
+        "pendant-stop-question"
+      ],
+      "correlation": null
+    },
+    {
+      "id": "pendantStopQuestionAnswered",
+      "wire_name": "Pendant Stop Question Answered",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {
+        "reason": {
+          "type": "enum",
+          "wire_name": "reason",
+          "values": [
+            "uncomfortable_to_wear",
+            "forgot_or_no_habit",
+            "charging_is_a_hassle",
+            "not_useful_enough",
+            "device_problem",
+            "other",
+            "note_only"
+          ]
+        },
+        "daysWithoutConnection": {
+          "type": "int",
+          "wire_name": "days_without_connection"
+        },
+        "noteProvided": {
+          "type": "bool",
+          "wire_name": "note_provided"
+        },
+        "plan": {
+          "type": "enum",
+          "wire_name": "plan",
+          "values": [
+            "paid",
+            "free",
+            "unknown"
+          ]
+        }
+      },
+      "consumers": [
+        "pendant-stop-question"
+      ],
+      "correlation": null
+    },
+    {
+      "id": "pendantStopQuestionDismissed",
+      "wire_name": "Pendant Stop Question Dismissed",
+      "status": "active",
+      "replaced_by": null,
+      "phase": "point",
+      "intent": null,
+      "properties": {},
+      "consumers": [
+        "pendant-stop-question"
+      ],
+      "correlation": null
     }
   ],
   "transport_dispositions": {
