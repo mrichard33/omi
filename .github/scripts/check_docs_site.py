@@ -26,6 +26,10 @@ NON_PAGE_FILES = {
     "AGENTS",
     "docs.json",
     "favicon.ico",
+    # Reece fork (2026-12-03): the fork's own maintainer guide, kept on main on
+    # purpose (see the file). It is not a docs.omi.me page, so it is never in the
+    # navigation; without this, every PR that edits it fails as an orphan.
+    "reece-fork",
 }
 NON_PAGE_DIRS = {"images", "assets", "logo"}
 

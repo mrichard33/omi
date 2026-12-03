@@ -132,8 +132,14 @@ GitHub, not in its file, so it stays off through every sync and no upstream file
 is edited. To bring one back: delete its line from the list, then Actions →
 the workflow → Enable workflow.
 
-Upstream's test workflows (Backend Unit Tests, Repo Checks, Main Nightly Full and
-the rest) are not on the list: they need no secrets and stay on.
+Upstream's test workflows (Repo Checks, Main Nightly Full and the rest) are not on
+the list: they need no secrets and stay on. The one exception is **Backend Unit
+Tests**, turned off on 2026-12-03 (Mark chose this). Our apps use Omi's hosted
+backend, so `backend/` is never run from here, and the suite failed on most pushes
+to `main` for reasons that were Omi's to fix: a 1-second-per-test speed limit
+tripped by a different test each day on GitHub's runners, and upstream's own
+mistakes copied in by the sync. To turn it back on, delete its line from the list
+and enable it in Actions.
 
 ## Cutting a Windows build
 
