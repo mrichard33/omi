@@ -31,3 +31,10 @@ firestore_read_reconcile.yml
 grafana_dashboard_provisioning.yml
 sync-docs.yml
 reid_onboarding_vercel.yml
+
+# Upstream's backend unit tests (Mark, 2026-12-03, Option A). Our apps use Omi's
+# hosted backend, so backend/ is never run from this repo. The suite still failed
+# on most pushes to main: a 1.0 s per-test CPU limit tripped by a different test
+# each day on GitHub's runners (1.01-1.32 s), plus upstream's own drift copied in
+# by the daily sync. Those failures were Omi's to fix and emailed us each time.
+backend-unit-tests.yml
