@@ -197,6 +197,23 @@ class PlayVitalsTests(unittest.TestCase):
         self.assertEqual(hop.action, "hold")
         self.assertIn("30.0%", hop.reason)
 
+    def test_eligible_calm_daily_row_cannot_mask_thin_breaching_hourly_row(self):
+        client = FakePlayVitalsClient(
+            daily_crash_rows=[_vitals_row("1696", "userPerceivedCrashRate", 0.004, 400)],
+            hourly_crash_rows=[_vitals_row("1696", "userPerceivedCrashRate", 0.25, 12)],
+        )
+        admit = health.check_play_vitals("1696", stage="admit", client=client)
+        self.assertEqual(admit.action, "halt")
+        self.assertIn("thin-sample BREACH (HOURLY thin window (12 users): crash 25.0% > floor 2.5%", admit.reason)
+        self.assertNotIn("ANR", admit.reason.split("thin-sample BREACH", 1)[1])
+        hop = health.check_play_vitals("1696", stage="hop", client=client)
+        self.assertEqual(hop.action, "hold")
+        calm = FakePlayVitalsClient(
+            daily_crash_rows=[_vitals_row("1696", "userPerceivedCrashRate", 0.004, 400)],
+            hourly_crash_rows=[_vitals_row("1696", "userPerceivedCrashRate", 0.01, 12)],
+        )
+        self.assertEqual(health.check_play_vitals("1696", stage="hop", client=calm).action, "proceed")
+
     def test_parse_vitals_rows_weights_multi_day_and_paginates(self):
         pages = [
             {"rows": [_vitals_row("1500", "userPerceivedCrashRate", 0.01, 100)], "nextPageToken": "p2"},
@@ -454,9 +471,15 @@ class PostHogCanarySyncTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(self.patches, [])
 
-    def test_dry_run_needs_the_exact_platform_build_on_all_functions(self):
+    def test_dry_run_reports_a_missing_exact_build_as_a_planned_add_without_writing(self):
         for inputs in self.inputs.values():
             inputs["canaryBuilds"]["value"] = "android:1695,ios:16950"
+        ok, msg = health.sync_posthog_canary_builds(["1695"], platform="ios", read_only=True, http_request=self.request)
+        self.assertTrue(ok)
+        self.assertIn("dry run would add ios:1695", msg)
+        self.assertEqual(self.patches, [])
+        for inputs in self.inputs.values():
+            inputs["canaryBuilds"]["value"] = 7
         ok, _ = health.sync_posthog_canary_builds(["1695"], platform="ios", read_only=True, http_request=self.request)
         self.assertFalse(ok)
         self.assertEqual(self.patches, [])

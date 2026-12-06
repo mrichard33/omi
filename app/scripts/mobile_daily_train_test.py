@@ -2385,7 +2385,7 @@ class CaptureHealthWiringTests(unittest.TestCase):
         def fake_rest(method, path, body=None):
             rest_calls.append((method, path, body))
             if method == "GET" and path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
-                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Discord Folks", "isInternalGroup": False}}]}
+                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Everyone", "isInternalGroup": False}}]}
             if method == "GET" and path.startswith("/v1/betaGroups/grp-discord/builds?"):
                 return 200, {"data": []}
             if method == "POST" and path == "/v1/betaBuildLocalizations":
@@ -2412,14 +2412,14 @@ class CaptureHealthWiringTests(unittest.TestCase):
             held = train.promote_ios_beta(dry_run=False, asc=asc, rest_call=fake_rest)
         self.assertIn("unverified PostHog sampling", held)
         self.assertTrue(all(method == "GET" for method, _, _ in rest_calls))
-        self.assertIn("ios-beta=promoted 1.0.605 (1695) -> Discord Folks", result)
+        self.assertIn("ios-beta=promoted 1.0.605 (1695) -> Everyone", result)
         self.assertIn("already in/past Beta App Review", result)
         self.assertTrue(any(p == "/v1/betaGroups/grp-discord/relationships/builds" for _, p, _ in successful_rest_calls))
 
         # Second run sees the build already assigned -> retries Beta App Review (409 OK), does not re-add to group
         def fake_rest_already(method, path, body=None):
             if method == "GET" and path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
-                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Discord Folks", "isInternalGroup": False}}]}
+                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Everyone", "isInternalGroup": False}}]}
             if method == "GET" and path.startswith("/v1/betaGroups/grp-discord/builds?"):
                 return 200, {"data": []}
             if method == "POST" and path == "/v1/betaAppReviewSubmissions":
@@ -2432,7 +2432,101 @@ class CaptureHealthWiringTests(unittest.TestCase):
             train, "observe_ios_beta", return_value=(True, True, "soaked")
         ):
             result2 = train.promote_ios_beta(dry_run=False, asc=asc, rest_call=fake_rest_already)
-        self.assertEqual(result2, "ios-beta=already-assigned 1.0.605 (1695) -> Discord Folks")
+        self.assertEqual(result2, "ios-beta=already-assigned 1.0.605 (1695) -> Everyone")
+
+    def test_another_build_in_beta_review_is_a_wait_not_a_failure(self):
+        def fake_asc(*args):
+            if args[:2] == ("apps", "app-store-versions"):
+                return [version("live-604", "1.0.604", "READY_FOR_SALE")]
+            if args[:2] == ("apps", "pre-release-versions"):
+                return [{"attributes": {"platform": "IOS", "version": "1.0.606"}}]
+            return [{"id": "build-1703", "attributes": {"version": "1703", "processingState": "VALID", "expired": False}}]
+
+        busy = {"errors": [{"status": "422", "code": "ENTITY_UNPROCESSABLE.ANOTHER_BUILD_IN_REVIEW",
+                            "title": "Another build is in review."}]}
+        calls = []
+
+        def fake_rest(method, path, body=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
+                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Everyone", "isInternalGroup": False}}]}
+            if method == "GET" and path.startswith("/v1/betaGroups/grp-discord/builds?"):
+                return 200, {"data": []}
+            if method == "POST" and path == "/v1/betaBuildLocalizations":
+                return 409, {}
+            if method == "POST" and path == "/v1/betaGroups/grp-discord/relationships/builds":
+                return 204, {}
+            if method == "GET" and path == "/v1/builds/build-1703/buildBetaDetail":
+                return 200, {"data": {"attributes": {"externalBuildState": "READY_FOR_BETA_SUBMISSION"}}}
+            if method == "POST" and path == "/v1/betaAppReviewSubmissions":
+                return 422, busy
+            raise AssertionError(f"unexpected REST call {method} {path}")
+
+        for already in (False, True):
+            with self.subTest(already=already), patch.dict(os.environ, CREDENTIALS), patch.object(
+                train, "ios_review_sampling_builds", return_value=[]
+            ), patch.object(train, "ios_phased_release", return_value=None), patch.object(
+                train, "observe_ios_beta", return_value=(already, False, "awaiting review")
+            ), patch.object(train, "_sync_canary_builds", return_value=True):
+                result = train.promote_ios_beta(dry_run=False, asc=Mock(side_effect=fake_asc), rest_call=fake_rest)
+            self.assertTrue(result.startswith("ios-beta=waiting-review 1.0.606 (1703) -> Everyone"), result)
+            self.assertIn(("POST", "/v1/betaAppReviewSubmissions"), calls)
+            calls.clear()
+
+        # Any other 422 is still a failure, on both paths.
+        busy["errors"][0]["code"] = "ENTITY_UNPROCESSABLE"
+        for already in (False, True):
+            with self.subTest(other_422_already=already), patch.dict(os.environ, CREDENTIALS), patch.object(
+                train, "ios_review_sampling_builds", return_value=[]
+            ), patch.object(train, "ios_phased_release", return_value=None), patch.object(
+                train, "observe_ios_beta", return_value=(already, False, "x")
+            ), patch.object(train, "_sync_canary_builds", return_value=True):
+                with self.assertRaisesRegex(train.TrainError, "HTTP 422"):
+                    train.promote_ios_beta(dry_run=False, asc=Mock(side_effect=fake_asc), rest_call=fake_rest)
+
+    def test_submission_422_for_an_already_installable_build_is_success(self):
+        def fake_asc(*args):
+            if args[:2] == ("apps", "app-store-versions"):
+                return [version("live-605", "1.0.605", "READY_FOR_SALE")]
+            if args[:2] == ("apps", "pre-release-versions"):
+                return [{"attributes": {"platform": "IOS", "version": "1.0.606"}}]
+            return [{"id": "build-1710", "attributes": {"version": "1710", "processingState": "VALID", "expired": False}}]
+
+        state = {"value": "IN_BETA_TESTING"}
+
+        def fake_rest(method, path, body=None):
+            if method == "GET" and path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
+                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Everyone", "isInternalGroup": False}}]}
+            if method == "GET" and path.startswith("/v1/betaGroups/grp-discord/builds?"):
+                return 200, {"data": []}
+            if method == "GET" and path == "/v1/builds/build-1710/buildBetaDetail":
+                return 200, {"data": {"attributes": {"externalBuildState": state["value"]}}}
+            if method == "POST" and path == "/v1/betaBuildLocalizations":
+                return 409, {}
+            if method == "POST" and path == "/v1/betaGroups/grp-discord/relationships/builds":
+                return 204, {}
+            if method == "POST" and path == "/v1/betaAppReviewSubmissions":
+                return 422, {"errors": [{"status": "422", "code": "ENTITY_UNPROCESSABLE.INVALID_QC_STATE"}]}
+            raise AssertionError(f"unexpected REST call {method} {path}")
+
+        def run(already):
+            with patch.dict(os.environ, CREDENTIALS), patch.object(train, "ios_review_sampling_builds", return_value=[]), patch.object(
+                train, "ios_phased_release", return_value=None
+            ), patch.object(train, "observe_ios_beta", return_value=(already, True, "installable")), patch.object(
+                train, "_sync_canary_builds", return_value=True
+            ):
+                return train.promote_ios_beta(dry_run=False, asc=Mock(side_effect=fake_asc), rest_call=fake_rest)
+
+        for settled in ("WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "BETA_APPROVED", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
+            with self.subTest(settled=settled):
+                state["value"] = settled
+                self.assertEqual(run(False), "ios-beta=promoted 1.0.606 (1710) -> Everyone (already in/past Beta App Review)")
+                self.assertEqual(run(True), "ios-beta=already-assigned 1.0.606 (1710) -> Everyone")
+        # A 422 for a build that is not in a settled beta state still fails.
+        state["value"] = "READY_FOR_BETA_SUBMISSION"
+        for already in (False, True):
+            with self.subTest(unsettled_already=already), self.assertRaisesRegex(train.TrainError, "HTTP 422"):
+                run(already)
 
     def test_promote_ios_beta_skips_live_build_and_prunes_canary_list(self):
         def fake_asc(*args):
@@ -2468,7 +2562,7 @@ class CaptureHealthWiringTests(unittest.TestCase):
 
         def fake_rest(method, path, body=None):
             if method == "GET" and path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
-                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Discord Folks", "isInternalGroup": False}}]}
+                return 200, {"data": [{"id": "grp-discord", "attributes": {"name": "Everyone", "isInternalGroup": False}}]}
             if method == "GET" and path.startswith("/v1/betaGroups/grp-discord/builds?"):
                 return 200, group_builds
             raise AssertionError(f"unexpected REST call {method} {path}")
@@ -2482,15 +2576,69 @@ class CaptureHealthWiringTests(unittest.TestCase):
         self.assertIn("ios-beta=dry-run:promote 1.0.605 (1695)", result)
         sync.assert_called_once_with(["1680", "1690", "1695"], platform="ios", dry_run=True)
 
-        group_builds["links"] = {"next": "https://api.appstoreconnect.apple.com/next"}
+        # A paginated listing (expired builds stay in the group) is followed.
+        page2 = {"data": [{"id": "b-1692", "attributes": {"version": "1692", "processingState": "VALID", "expired": False}}]}
+        pages = {"/v1/betaGroups/grp-discord/builds?": group_builds, "https://api.appstoreconnect.apple.com/v1/next": page2}
+        group_builds["links"] = {"next": "https://api.appstoreconnect.apple.com/v1/next"}
+
+        def paged_rest(method, path, body=None):
+            if path.startswith("/v1/betaGroups?filter%5Bapp%5D="):
+                return fake_rest(method, path, body)
+            for prefix, payload in pages.items():
+                if path.startswith(prefix):
+                    return 200, payload
+            raise AssertionError(f"unexpected REST call {method} {path}")
+
+        with patch.dict(os.environ, CREDENTIALS), patch.object(train, "ios_review_sampling_builds", return_value=[]), patch.object(
+            train, "ios_phased_release", return_value=None
+        ), patch.object(train, "observe_ios_beta", return_value=(False, False, "not assigned")), patch.object(
+            train, "_sync_canary_builds", return_value=True
+        ) as sync:
+            train.promote_ios_beta(dry_run=True, asc=Mock(side_effect=fake_asc), rest_call=paged_rest)
+        sync.assert_called_once_with(["1690", "1692", "1695"], platform="ios", dry_run=True)
+
+        # An endless listing (beyond the page cap) holds.
+        page2["links"] = {"next": "https://api.appstoreconnect.apple.com/v1/next"}
         with patch.dict(os.environ, CREDENTIALS), patch.object(train, "ios_review_sampling_builds", return_value=[]), patch.object(
             train, "ios_phased_release", return_value=None
         ), patch.object(train, "_sync_canary_builds", return_value=True) as sync:
-            held = train.promote_ios_beta(dry_run=True, asc=Mock(side_effect=fake_asc), rest_call=fake_rest)
+            held = train.promote_ios_beta(dry_run=True, asc=Mock(side_effect=fake_asc), rest_call=paged_rest)
         self.assertIn("ios-beta=hold", held)
-        self.assertIn("incomplete", held)
+        self.assertIn("exceeds", held)
         sync.assert_not_called()
 
+    def test_held_changes_auto_halt_is_reported_as_queued_and_missing_notes_do_not_block_it(self):
+        client = Mock()
+        staged_name = STALE_RECEIPT_NAME + train.ANDROID_AUTO_ROLLOUT
+        staged = {"name": staged_name, "versionCodes": ["1698"], "status": "inProgress", "userFraction": 0.05}
+        tracks = {
+            "internal": {"track": "internal", "releases": []},
+            "alpha": {"track": "alpha", "releases": []},
+            "production": {
+                "track": "production",
+                "releases": [{"name": "1.0.603", "versionCodes": ["1682"], "status": "completed"}, staged],
+            },
+        }
+        halt_verdict = train.release_health.HealthVerdict(
+            "android", "1698", "hop", "halt", "Play Vitals crash 14.71% > 2.50%", ()
+        )
+        with patch.dict(train.os.environ, {"TRAIN_ANDROID_AUTO_SUBMIT": "false"}), patch.object(
+            promote, "play_edit", return_value=(client, "edit")
+        ), patch.object(
+            promote, "play_track", side_effect=lambda c, e, name: tracks[name]
+        ), patch.object(
+            promote, "play_release_lifecycle", return_value=train.PLAY_PUBLISHED
+        ), patch.object(train, "evaluate_rollout_health", return_value=halt_verdict), patch.object(
+            train, "_staged_release_notes", return_value=None
+        ), patch.object(
+            train, "ensure_release_notes", side_effect=train.TrainError("no changelog for 1.0.604")
+        ), patch.object(promote, "submit_android", return_value=True) as submit:
+            with self.assertRaisesRegex(train.TrainError, "AUTO_HALT_QUEUED.*Send for review"):
+                train.run_android(dry_run=False, release_date="2026-12-05", advance_only=True)
+        self.assertEqual(submit.call_args.kwargs["status"], "halted")
+        self.assertEqual(submit.call_args.args[4], "Bug fixes and improvements.")
+
+    @patch.dict(train.ANDROID_ROLLOUT_CEILINGS, {1698: Decimal("0.01")}, clear=True)
     def test_ceiling_capped_android_rollout_still_auto_halts_on_health_breach(self):
         client = Mock()
         staged_name = STALE_RECEIPT_NAME + train.ANDROID_AUTO_ROLLOUT
@@ -2758,6 +2906,7 @@ class AndroidAutomaticReviewTests(unittest.TestCase):
         self.client.edits().tracks().update.assert_not_called()
         self.client.edits().commit.assert_not_called()
 
+    @patch.dict(train.ANDROID_ROLLOUT_CEILINGS, {1698: Decimal("0.01")}, clear=True)
     def test_shared_watcher_still_advances_ios_while_android_is_held(self):
         name = STALE_RECEIPT_NAME + train.ANDROID_AUTO_REVIEW
         self.staged(name)

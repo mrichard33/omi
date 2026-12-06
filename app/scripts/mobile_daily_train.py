@@ -5,7 +5,7 @@ Self-driving posture (2026-10-14): releases proceed once the stores approve.
 
 iOS: the newest processed TestFlight build newer than the live App Store version
 is submitted for review with AFTER_APPROVAL and phased release after its exact
-Discord Folks beta soak and PostHog sampling are verified. The watch pauses on a
+Everyone (external TestFlight) beta soak and PostHog sampling are verified. The watch pauses on a
 confirmed health breach or an active phase on HOLD at or after 12 hours. Only
 operators resume. An approved version still pending release must pass the same
 admission gates before the worker attaches its phase and requests release.
@@ -57,7 +57,8 @@ import mobile_release_health as release_health  # noqa: E402
 import mobile_store_promote as promote  # noqa: E402
 import mobile_testflight_canary as testflight  # noqa: E402
 
-IOS_PUBLIC_BETA_GROUP = "Discord Folks"
+IOS_PUBLIC_BETA_GROUP = "Everyone"
+IOS_BETA_GROUP_BUILD_PAGES = 10  # x200 builds; the group listing keeps expired builds
 IOS_BETA_MIN_SOAK_HOURS = 20.0
 
 APP_ID = promote.APP_ID
@@ -96,6 +97,7 @@ STAGED_ROLLOUT_FRACTION = 0.01
 STAGED_ROLLOUT_LADDER = (0.01, 0.10, 0.50, 1.0)
 # Add a code or raise its cap only in a reviewed PR citing David's explicit
 # Multica authorization for that exact code and fraction.
+# SCA-6424 authorizes Android 1.0.605 (1698) at 1% pending separate approval.
 ANDROID_ROLLOUT_CEILINGS = {1698: Decimal("0.01")}
 # Apple's phased release starts at 1% and reaches 100% only on day 7, and its
 # schedule is not customizable. The train therefore releases to everyone once
@@ -873,21 +875,61 @@ def ios_beta_group_sampling_builds(rest_call, group_id: str) -> list[str]:
     canaryBuilds list instead of dropping it to 2% sampling. A truncated or
     unreadable listing fails closed (the caller holds).
     """
-    status, payload = rest_call(
-        "GET",
+    # Expired builds stay listed in the group (the public group has hundreds),
+    # so follow pagination up to a hard cap; an unfinished listing holds.
+    path = (
         f"/v1/betaGroups/{urllib.parse.quote(group_id, safe='')}/builds"
-        "?limit=200&fields%5Bbuilds%5D=version,expired,processingState",
+        "?limit=200&fields%5Bbuilds%5D=version,expired,processingState"
     )
-    if status != 200:
-        raise TrainError(f"App Store Connect beta group builds lookup failed: HTTP {status}")
-    if (payload.get("links") or {}).get("next"):
-        raise TrainError("App Store Connect beta group builds listing is incomplete")
     builds = []
-    for build in payload["data"]:
-        attrs = _attributes(build)
-        if attrs.get("expired") is False and attrs.get("processingState") == "VALID":
-            builds.append(str(attrs["version"]))
-    return builds
+    for _ in range(IOS_BETA_GROUP_BUILD_PAGES):
+        status, payload = rest_call("GET", path)
+        if status != 200:
+            raise TrainError(f"App Store Connect beta group builds lookup failed: HTTP {status}")
+        for build in payload["data"]:
+            attrs = _attributes(build)
+            if attrs.get("expired") is False and attrs.get("processingState") == "VALID":
+                builds.append(str(attrs["version"]))
+        path = (payload.get("links") or {}).get("next")
+        if not path:
+            return builds
+        if not str(path).startswith("https://api.appstoreconnect.apple.com/"):
+            raise TrainError("App Store Connect beta group builds pagination link is not an ASC URL")
+    raise TrainError(
+        f"App Store Connect beta group builds listing exceeds {IOS_BETA_GROUP_BUILD_PAGES} pages"
+    )
+
+
+# External beta states in which a new Beta App Review submission is redundant:
+# Apple answers 422 (e.g. INVALID_QC_STATE) because the build is already
+# approved, in review or installable (later builds of an approved version are
+# often auto-approved).
+_BETA_REVIEW_SETTLED_STATES = frozenset({"WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW"}) | frozenset(testflight.APPROVED)
+
+
+def _beta_review_already_settled(rest_call, status: int, build_id: str) -> str | None:
+    """On a 422, return the build's settled external beta state, else None."""
+    if status != 422:
+        return None
+    detail_status, payload = rest_call(
+        "GET", f"/v1/builds/{urllib.parse.quote(build_id, safe='')}/buildBetaDetail"
+    )
+    if detail_status != 200 or not isinstance(payload, dict):
+        return None
+    detail = payload.get("data")
+    attrs = detail.get("attributes") if isinstance(detail, dict) else None
+    state = attrs.get("externalBuildState") if isinstance(attrs, dict) else None
+    return state if state in _BETA_REVIEW_SETTLED_STATES else None
+
+
+def _another_beta_build_in_review(status: int, payload: object) -> bool:
+    """Apple allows one Beta App Review at a time per app; this is a wait, not a fault."""
+    if status != 422 or not isinstance(payload, dict):
+        return False
+    return any(
+        isinstance(err, dict) and err.get("code") == "ENTITY_UNPROCESSABLE.ANOTHER_BUILD_IN_REVIEW"
+        for err in payload.get("errors") or []
+    )
 
 
 def promote_ios_beta(
@@ -959,7 +1001,16 @@ def promote_ios_beta(
                     }
                 },
             )
-            if rev_status not in (200, 201, 409):
+            if _another_beta_build_in_review(rev_status, rev_payload):
+                log(f"iOS beta {candidate.build_number}: another build is in Beta App Review; retrying next run")
+                return (
+                    f"ios-beta=waiting-review {candidate.version} ({candidate.build_number}) -> {target_group} "
+                    "(another build is in Beta App Review)"
+                )
+            settled = _beta_review_already_settled(rest_call, rev_status, candidate.build_id)
+            if settled:
+                log(f"iOS beta {candidate.build_number}: Beta App Review already settled ({settled})")
+            elif rev_status not in (200, 201, 409):
                 raise TrainError(
                     f"App Store Connect betaAppReviewSubmissions failed for already-assigned build "
                     f"{candidate.build_number}: HTTP {rev_status} {rev_payload}"
@@ -1007,7 +1058,20 @@ def promote_ios_beta(
             }
         },
     )
-    if rev_status not in (200, 201, 409):
+    if _another_beta_build_in_review(rev_status, rev_payload):
+        # The build is assigned; the next run's already-assigned path retries
+        # the submission once Apple finishes the other review.
+        log(f"assigned iOS {candidate.version} ({candidate.build_number}) to {target_group!r}; "
+            "another build is in Beta App Review, submission retries next run")
+        return (
+            f"ios-beta=waiting-review {candidate.version} ({candidate.build_number}) -> {target_group} "
+            "(assigned; another build is in Beta App Review)"
+        )
+    settled = _beta_review_already_settled(rest_call, rev_status, candidate.build_id)
+    if settled:
+        log(f"iOS beta {candidate.build_number}: Beta App Review already settled ({settled})")
+        rev_status = 409
+    elif rev_status not in (200, 201, 409):
         raise TrainError(
             f"App Store Connect betaAppReviewSubmissions failed for build {candidate.build_number}: HTTP {rev_status} {rev_payload}"
         )
@@ -1419,7 +1483,7 @@ def run_ios(
                 _complete_phased_release(live_id)
                 review_builds = [ios_version_build_number(v.id) for v in (*state.in_flight, *state.pending)]
                 try:
-                    # Keep every installable Discord Folks build sampled while
+                    # Keep every installable external beta (Everyone) build sampled while
                     # pruning the completed rollout (same rule as promote-beta).
                     beta_builds = ios_beta_group_sampling_builds(
                         _asc_rest_json, ios_external_beta_group(_asc_rest_json, IOS_PUBLIC_BETA_GROUP)
@@ -1902,7 +1966,8 @@ def run_android(*, dry_run: bool, release_date: str, advance_only: bool = False,
                 notes = _staged_release_notes(staged) or promote.require_notes(
                     ensure_release_notes(staged_version, release_date, write=False), staged_version, "android"
                 )
-            except promote.PromotionError:
+            except (promote.PromotionError, TrainError):
+                # Missing notes must never stop the emergency brake.
                 notes = "Bug fixes and improvements."
             if dry_run:
                 promote.discard_play_edit(client, edit_id)
@@ -1911,7 +1976,7 @@ def run_android(*, dry_run: bool, release_date: str, advance_only: bool = False,
                     f"({hop_verdict.summary})"
                 )
             try:
-                promote.submit_android(
+                halt_held = promote.submit_android(
                     client,
                     edit_id,
                     staged_version,
@@ -1929,10 +1994,19 @@ def run_android(*, dry_run: bool, release_date: str, advance_only: bool = False,
                 # A rejected automatic brake is an unresolved health breach,
                 # not the benign held-changes parking shape handled below.
                 raise TrainError(f"AUTO_HALT failed for android {staged_version} {codes[0]}: {exc}") from None
-            msg = (
-                f"AUTO_HALTED: android {staged_version} {codes[0]} @{current:.0%} halted on health breach "
-                f"({hop_verdict.summary})"
-            )
+            if halt_held:
+                # Held-changes mode only queues the halt in Play's Publishing
+                # overview; the rollout stays live until an operator sends it.
+                msg = (
+                    f"AUTO_HALT_QUEUED: android {staged_version} {codes[0]} @{current:.0%} halt committed as a "
+                    f"held change on health breach ({hop_verdict.summary}); the rollout is still live until "
+                    "an operator presses Send for review in Play Console"
+                )
+            else:
+                msg = (
+                    f"AUTO_HALTED: android {staged_version} {codes[0]} @{current:.0%} halted on health breach "
+                    f"({hop_verdict.summary})"
+                )
             log(msg)
             raise TrainError(msg)
         # A publication stamp also writes the staged release. Hold before that
@@ -2331,7 +2405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--promote-beta",
         action="store_true",
-        help="Auto-promote the newest processed iOS internal build to the public TestFlight beta group (Discord Folks).",
+        help="Auto-promote the newest processed iOS internal build to the public TestFlight beta group (Everyone).",
     )
     args = parser.parse_args(argv)
     promote_beta = args.promote_beta or str(os.environ.get("TRAIN_PROMOTE_BETA", "")).strip().lower() == "true"
