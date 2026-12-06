@@ -15,6 +15,9 @@ Three layers, evaluated deterministically with zero third-party dependencies:
      Play Vitals has <20 users yet (upstream CI smoke in `mobile-app-checks.yml`
      gates the build before upload). On rollout hops (`stage="hop"`), holds until
      Play Vitals has >=20 users.
+   - Any thin window (<20 users) whose observed crash/ANR rate is already above
+     the absolute floor halts admission and holds hops, even when another
+     window is eligible and calm.
 2. iOS Crashlytics BigQuery (ready-to-enable hook):
    - When `CRASHLYTICS_BQ_PROJECT` is unset, reports `not_enabled` without blocking.
    - When `CRASHLYTICS_BQ_PROJECT` is set, queries the exported `firebase_crashlytics`
@@ -672,6 +675,32 @@ def judge_play_vitals(
             summary += f" — BREACH ({'; '.join(breaches)})"
         return CheckResult(name="play_vitals", action="halt", reason=summary, details=details)
 
+    # A calm eligible window (e.g. DAILY, data through yesterday) must not mask
+    # a thin window (e.g. today's HOURLY, < VITALS_MIN_USERS) that already
+    # breaches the absolute floors: refuse admission, hold a hop.
+    thin_breaches = [
+        r for r in (daily_row, hourly_row)
+        if r is not None and r not in eligible
+        and ((r.crash_rate is not None and r.crash_rate > CRASH_RATE_FLOOR)
+             or (r.anr_rate is not None and r.anr_rate > ANR_RATE_FLOOR))
+    ]
+    if thin_breaches:
+        thin = thin_breaches[0]
+        over = []
+        if thin.crash_rate is not None and thin.crash_rate > CRASH_RATE_FLOOR:
+            over.append(f"crash {100 * thin.crash_rate:.1f}% > floor {100 * CRASH_RATE_FLOOR:.1f}%")
+        if thin.anr_rate is not None and thin.anr_rate > ANR_RATE_FLOOR:
+            over.append(f"ANR {100 * thin.anr_rate:.1f}% > floor {100 * ANR_RATE_FLOOR:.1f}%")
+        note = f"{thin.granularity} thin window ({thin.distinct_users} users): {', '.join(over)}"
+        details["thin_breach"] = {"granularity": thin.granularity, "distinct_users": thin.distinct_users,
+                                  "crash_rate": thin.crash_rate, "anr_rate": thin.anr_rate}
+        if stage == "admit":
+            return CheckResult(name="play_vitals", action="halt",
+                               reason=f"{summary} — thin-sample BREACH ({note}); refusing admission", details=details)
+        return CheckResult(name="play_vitals", action="hold",
+                           reason=f"{summary} — {note}; holding hop until it clears or reaches {VITALS_MIN_USERS} users",
+                           details=details)
+
     return CheckResult(name="play_vitals", action="proceed", reason=f"{summary} — OK", details=details)
 
 
@@ -1098,13 +1127,22 @@ def sync_posthog_canary_builds(
                 new_inputs[POSTHOG_CANARY_INPUT_KEY] = dict(kept, value=desired_csv)
                 call("PATCH", url, {"inputs": new_inputs})
                 updated += 1
+        would_add: set[str] = set()
         for url in urls:
             _, current_csv = read_inputs(url)
             entries = {item.strip() for item in current_csv.split(",") if item.strip()}
-            if not required <= entries or (not read_only and entries != set(filter(None, _merge_csv(current_csv).split(",")))):
+            if read_only:
+                # A dry run cannot PATCH, so a not-yet-exempted candidate is a
+                # planned add, not a failure; the live run still verifies it.
+                would_add |= required - entries
+                continue
+            if not required <= entries or entries != set(filter(None, _merge_csv(current_csv).split(","))):
                 raise ReleaseHealthError("canaryBuilds readback differs from the required configuration")
     except Exception as exc:  # noqa: BLE001
         return False, f"failed syncing/verifying {url}: {exc}"
+    if read_only:
+        planned = f"; dry run would add {','.join(sorted(would_add))}" if would_add else ""
+        return True, f"read canaryBuilds on all {len(urls)} functions (read-only){planned}"
     return True, f"verified canaryBuilds on all {len(urls)} functions (updated={updated})"
 
 
