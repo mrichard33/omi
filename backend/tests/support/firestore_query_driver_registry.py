@@ -2382,7 +2382,15 @@ _add(
             'categories': [None, ['one'], ['one', 'two']],
             'extra_field_paths': [None, ('created_at',)],
         },
-        neutrals={'limit': _LIMIT},
+        neutrals={'limit': _LIMIT, 'budget': _BUDGET},
+    )
+)
+_add(
+    DriverEntry(
+        'database.mcp_conversation_pages.get_mcp_conversation_ingest_page',
+        base={'uid': UID, 'ingested_since': T0, 'query_started': T1},
+        domains={'after': [None, (T0, 'doc-1')]},
+        neutrals={'limit': _LIMIT, 'budget': _BUDGET, 'pin': (None, 'watermark state; no filter effect')},
     )
 )
 _add(DriverEntry('database.mcp_oauth.list_user_grants', base={'uid': UID}))
@@ -2852,9 +2860,16 @@ _add(
         domains={'user_document_loaded': [False, True], 'legacy_token': [None, 'legacy-1']},
     )
 )
-_add(DriverEntry('database.notifications.get_newest_conversation_at', base={'uid': UID}))
+_add(DriverEntry('database.notifications.get_newest_conversation', base={'uid': UID}))
 _add(DriverEntry('database.notifications.get_paid_plan_users', base={'limit': 20000}))
-_add(DriverEntry('database.notifications.has_omi_device_conversation', base={'uid': UID}))
+_add(DriverEntry('database.summary_ready_push.get_first_conversations', base={'uid': UID, 'limit': 100}))
+_add(DriverEntry('database.summary_ready_push.has_fresh_summary', base={'uid': UID, 'since': 1764950400.0}))
+_add(
+    DriverEntry(
+        'database.summary_ready_push.get_recent_signups',
+        base={'since': datetime(2026, 11, 10, tzinfo=timezone.utc), 'limit': 20000},
+    )
+)
 _add(
     DriverEntry(
         'database.notifications.get_users_for_daily_summary_indexed',
