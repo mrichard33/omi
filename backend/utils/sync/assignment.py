@@ -13,7 +13,6 @@ from config.record_wal_duplicate import has_retained_custody
 from config.recorded_time import late_audio_intake_enabled
 from config.conversations_v3 import SPEECH_LANDED_FIELD
 from models.conversation_continuity import DEFAULT_GAP_SECONDS
-from models.finalization_owner import PIN_AUTHORITY_FIELD, eligible_new_source
 import time
 
 import logging
@@ -60,7 +59,11 @@ from utils.conversations.recorded_time import recorded_span, sync_recorded_end, 
 from utils.conversations.relevance import sync_intake_decision
 from utils.conversations.terminal_relevance import stamp_terminal_decision
 from utils.conversations.smart_merge_policy import user_managed as _policy_user_managed
-from utils.conversations.relevance_rules import deterministic_relevance
+from utils.sync.assignment_policy import (
+    apply_idle_contribution,
+    fragment_rule,
+    needs_fragment_review as needs_fragment_review,
+)
 from utils.batch_pipeline.live_projection import replace_record
 from utils.sync.capture_repeat_evidence import capture_covered_indices
 from utils.sync.clock_run import SYNC_CLOCK_RUN_FIELD
@@ -108,10 +111,6 @@ class SyncAssignmentDiscoveryRequired(Exception):
     """Restart read-only target rerouting with bounded live metadata hints."""
 
 
-class SyncAssignmentCreateRequiresLookup(Exception):
-    """The speculative create needs the normal source lookup."""
-
-
 # Firestore rejects any write that leaves a document above 1 MiB
 # (FIRESTORE_MAX_DOCUMENT_BYTES), and a temporal merge only ever grows the
 # canonical conversation. When the canonical's next write is estimated above
@@ -140,28 +139,6 @@ def capture_mismatch(left: dict, right: dict, uid: str | None = None) -> str:
     if not assignment_keys_compatible(left, right, uid):
         fields.append('capture_key')
     return '_'.join(fields) or 'none'
-
-
-def needs_fragment_review(segments: list[dict]) -> bool:
-    """Whether the deterministic relevance rules discard this transcript outright.
-
-    Speaker IDs, profiles, and is_user are intentionally not consulted. Even a
-    false positive keeps a recoverable transcript, and subsequent content is assessed
-    over the entire merged recording, allowing automatic promotion. Everything
-    the rules cannot settle stays ``keep`` here and is assessed by the
-    relevance step when the sync pipeline processes it.
-    """
-    verdict, rule = fragment_rule(segments)
-    # Segments with no recognized words are unknown content here, not filler:
-    # intake keeps them, and the relevance step settles them when processed.
-    return verdict == 'discard' and rule != 'empty_transcript'
-
-
-def fragment_rule(segments: list[dict]) -> tuple[Optional[str], str]:
-    return deterministic_relevance(
-        [s.get('text', '') for s in segments],
-        sum(max(0, s['end'] - s['start']) for s in segments),
-    )
 
 
 def interval_matches(row: dict, incoming: dict) -> bool:
@@ -256,8 +233,6 @@ def assign_in_transaction(
     discover_on_reroute: bool = False,
     record_obligations: Callable[[], tuple[dict, ...]] | None = None,
     absorb_contained_processed_donor: bool = False,
-    go_pin_authority: Callable[[], dict | None] | None = None,
-    try_source_create: bool = False,
 ) -> tuple[dict, bool, list[dict]]:
     """Production transaction body; injected codecs preserve encryption in adapters.
 
@@ -295,9 +270,6 @@ def assign_in_transaction(
     end_cuts = incoming.pop(END_CUTS_KEY, None)
     collection = user_ref.collection('conversations')
     read: dict[str, dict | None] = {}
-    if try_source_create:
-        # Commit must use create on this exact key to prove the assumption.
-        read[incoming['id']] = None
 
     def load(cid: str) -> dict | None:
         if cid not in read:
@@ -394,6 +366,7 @@ def assign_in_transaction(
         current = decode(target)
         obligations = record_obligations() if current.get('discarded') and record_obligations is not None else ()
         result, survivors = replace_record(current, incoming, record_span, obligations=obligations)
+        apply_idle_contribution(result, incoming, [current], survivors)
         if result.get('transcript_segments') != current.get('transcript_segments'):
             rearm_on_revision_change(current, result)
             if current.get('recording'):
@@ -640,8 +613,6 @@ def assign_in_transaction(
                 ids = {isolated_id}
             else:
                 ids = {row['id'] for row in index.read(extent) if interval_matches(row, extent)}
-                if try_source_create and ids - {incoming['id']}:
-                    raise SyncAssignmentCreateRequiresLookup()
                 ids.update(cid for cid in (candidate_id, incoming['id'], own_id, target_hint) if cid)
             ids -= excluded
             before = len(matched)
@@ -1025,6 +996,7 @@ def assign_in_transaction(
         persist_identity(user_ref.id, result, incoming, live_row)
         result['has_content'] = bool(segments)
         result['sync_content_revision'] = max([row.get('sync_content_revision') or 0 for row in records] + [0]) + 1
+        apply_idle_contribution(result, incoming, records, survivors)
         if processing_hold.enabled():
             result[processing_hold.FIELD] = processing_hold.activity_patch(
                 result,
@@ -1065,13 +1037,6 @@ def assign_in_transaction(
             if any((row.get('data_protection_level') or 'enhanced') == 'enhanced' for row in [incoming, *records])
             else incoming['data_protection_level']
         )
-        if go_pin_authority is not None and created and not records and eligible_new_source(result):
-            if processing_hold.FIELD in result:
-                result[processing_hold.FIELD][processing_hold.GO_CANDIDATE] = True
-            elif (authority := go_pin_authority()) is not None:
-                result['finalization_engine'] = 'pending'
-                result['finalization_owner_epoch'] = 1
-                result[PIN_AUTHORITY_FIELD] = authority
         ancestor_updates: dict[str, dict] = {}
         flatten_donors = (
             {cid: raw for cid, raw in matched.items() if cid != canonical} if flatten and smart_live_target else {}
@@ -1519,14 +1484,6 @@ def assign_in_transaction(
         chosen.created,
         chosen.survivors,
     )
-    if try_source_create and (
-        not created
-        or canonical != incoming['id']
-        or matched
-        or extra_plans
-        or (result.get(processing_hold.FIELD) or {}).get(processing_hold.GO_CANDIDATE) is not True
-    ):
-        raise SyncAssignmentCreateRequiresLookup()
     if redrive_target and any(
         (row := accepted.matched.get(accepted.canonical) or {}).get('discarded')
         and (record_span is None or not is_automatic_discard(row))
@@ -1550,11 +1507,7 @@ def assign_in_transaction(
             invalidate(clears)
             for field in clears:
                 payload.pop(field, None)
-            reference = collection.document(accepted.canonical)
-            if try_source_create:
-                transaction.create(reference, payload)
-            else:
-                transaction.set(reference, payload)
+            transaction.set(collection.document(accepted.canonical), payload)
         else:
             invalidate(payload)
             transaction.update(collection.document(accepted.canonical), payload)
