@@ -190,7 +190,6 @@ DEADLINE_ENTRIES = {
     'batch:leased': (entry('utils/batch_pipeline/scheduler.py', 'stage_ready_lease', 'state', 'leased'),),
     'summary_debt:pending': (
         entry('utils/conversations/summary_delivery.py', 'prepare', 'summary_first_pending_at', inplace=True),
-        entry('utils/sync/processing_hold.py', 'settlement_patch', 'summary_first_pending_at', inplace=True),
     ),
     'fair_use:warning': (
         entry(
@@ -369,6 +368,7 @@ STATES = (
             note=(
                 'Current held/allowance_exhausted only. A usage-month rollover does not release; authority '
                 'changes do. Unclaimed staged input expires at day 59/60 (event:ev-b0911b15627430e5ea3f). '
+                'When enabled, idle release uses closed capture months and day-45 promotion precedes the backstop. '
                 'Outside retry and pending-work sweeps.'
             ),
         ),
