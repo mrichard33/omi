@@ -38,3 +38,6 @@ reid_onboarding_vercel.yml
 # each day on GitHub's runners (1.01-1.32 s), plus upstream's own drift copied in
 # by the daily sync. Those failures were Omi's to fix and emailed us each time.
 backend-unit-tests.yml
+
+ui-author-approval.yml
+pr-declined-comment.yml
