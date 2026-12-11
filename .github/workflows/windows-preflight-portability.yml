@@ -43,12 +43,12 @@ on:
 permissions:
   contents: read
 
-# Same omission as desktop-windows-ci had: no concurrency block, on a workflow
-# whose only job runs on windows-latest. Superseded pushes kept a 2x-billed
-# runner busy for a result nobody would read.
 concurrency:
-  group: windows-preflight-portability-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A newer push to the same pull request supersedes this run; main pushes,
+  # dispatches and nightly calls never cancel. The literal prefix keeps this
+  # workflow's group its own when called (github.workflow names the caller).
+  group: windows-preflight-portability-${{ github.event.pull_request.number || github.sha }}-${{ inputs.nightly_main_sha != '' && format('nightly-{0}', github.run_id) || 'normal' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Abort a git HTTP transfer that stays under 1 KB/s for 60 s, so actions/checkout
