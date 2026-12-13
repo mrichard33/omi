@@ -477,7 +477,7 @@ class AppLocalizationsKn extends AppLocalizations {
   String get integrations => 'ಸಮಾವೇಶ';
 
   @override
-  String get feedbackBug => 'ಅಭಿಪ್ರಾಯ / ದೋಷ';
+  String get suggestFeature => 'ವೈಶಿಷ್ಟ್ಯವನ್ನು ಸೂಚಿಸಿ';
 
   @override
   String get helpCenter => 'ಸಹಾಯ ಕೇಂದ್ರ';
@@ -955,16 +955,6 @@ class AppLocalizationsKn extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used of $limit ನಿಮಿಷ ಈ ತಿಂಗಳು ಬಳಕೆ';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used of $limit ಪದ ಈ ತಿಂಗಳು ಬಳಕೆ';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used of $limit ಸೂಚನೆ ಈ ತಿಂಗಳು ಗುಳಿದ';
   }
 
   @override

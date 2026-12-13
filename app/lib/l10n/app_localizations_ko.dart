@@ -471,7 +471,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get integrations => '연동';
 
   @override
-  String get feedbackBug => '피드백 / 버그';
+  String get suggestFeature => '기능 제안하기';
 
   @override
   String get helpCenter => '고객센터';
@@ -945,16 +945,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '이번 달 $limit분 중 $used분 사용';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '이번 달 $limit단어 중 $used단어 사용';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '이번 달 $limit개 중 $used개의 인사이트 획득';
   }
 
   @override

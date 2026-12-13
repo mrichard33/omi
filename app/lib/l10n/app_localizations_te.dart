@@ -478,7 +478,7 @@ class AppLocalizationsTe extends AppLocalizations {
   String get integrations => 'ఇంటిగ్రేషన్‌లు';
 
   @override
-  String get feedbackBug => 'ఫీడ్‌బ్యాక్ / బగ్';
+  String get suggestFeature => 'ఫీచర్‌ను సూచించండి';
 
   @override
   String get helpCenter => 'సహాయ కేంద్రం';
@@ -957,16 +957,6 @@ class AppLocalizationsTe extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used యొక్క $limit నిమిషం ఈ నెలలో ఉపయోగించబడింది';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used యొక్క $limit పదాలు ఈ నెలలో ఉపయోగించబడ్డాయి';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used యొక్క $limit అంతర్దృష్టులు ఈ నెలలో పొందబడ్డాయి';
   }
 
   @override

@@ -471,7 +471,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get integrations => '連携';
 
   @override
-  String get feedbackBug => 'フィードバック / バグ報告';
+  String get suggestFeature => '機能を提案';
 
   @override
   String get helpCenter => 'ヘルプセンター';
@@ -946,16 +946,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '今月 $limit分中$used分使用済み';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '今月 $limit語中$used語使用済み';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '今月 $limit個中$used個のインサイト取得済み';
   }
 
   @override

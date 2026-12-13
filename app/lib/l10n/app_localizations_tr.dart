@@ -478,7 +478,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get integrations => 'Entegrasyonlar';
 
   @override
-  String get feedbackBug => 'Geri Bildirim / Hata';
+  String get suggestFeature => 'Özellik öner';
 
   @override
   String get helpCenter => 'Yardım Merkezi';
@@ -957,16 +957,6 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'Bu ay $limit dakikadan $used kullanıldı';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'Bu ay $limit kelimeden $used kullanıldı';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'Bu ay $limit içgörüden $used elde edildi';
   }
 
   @override

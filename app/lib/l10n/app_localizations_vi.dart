@@ -478,7 +478,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get integrations => 'Tích hợp';
 
   @override
-  String get feedbackBug => 'Phản hồi / Báo lỗi';
+  String get suggestFeature => 'Đề xuất tính năng';
 
   @override
   String get helpCenter => 'Trung tâm trợ giúp';
@@ -958,16 +958,6 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'Đã sử dụng $used trong số $limit phút trong tháng này';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'Đã sử dụng $used trong số $limit từ trong tháng này';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'Đã thu được $used trong số $limit thông tin chi tiết trong tháng này';
   }
 
   @override

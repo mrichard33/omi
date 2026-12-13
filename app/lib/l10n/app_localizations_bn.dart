@@ -476,7 +476,7 @@ class AppLocalizationsBn extends AppLocalizations {
   String get integrations => 'ইন্টিগ্রেশনগুলি';
 
   @override
-  String get feedbackBug => 'প্রতিক্রিয়া / বাগ';
+  String get suggestFeature => 'একটি ফিচার প্রস্তাব করুন';
 
   @override
   String get helpCenter => 'সহায়তা কেন্দ্র';
@@ -955,16 +955,6 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'এই মাসে $limit মিনিটের মধ্যে $used ব্যবহৃত হয়েছে';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'এই মাসে $limit শব্দের মধ্যে $used ব্যবহৃত হয়েছে';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'এই মাসে $limit অন্তর্দৃষ্টির মধ্যে $used প্রাপ্ত হয়েছে';
   }
 
   @override

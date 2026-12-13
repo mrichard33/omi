@@ -477,7 +477,7 @@ class AppLocalizationsNo extends AppLocalizations {
   String get integrations => 'Integrasjoner';
 
   @override
-  String get feedbackBug => 'Tilbakemelding / Feil';
+  String get suggestFeature => 'Foreslå en funksjon';
 
   @override
   String get helpCenter => 'Hjelpesenter';
@@ -956,16 +956,6 @@ class AppLocalizationsNo extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used av $limit min brukt denne måneden';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used av $limit ord brukt denne måneden';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used av $limit innsikter fått denne måneden';
   }
 
   @override

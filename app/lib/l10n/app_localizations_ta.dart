@@ -479,7 +479,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get integrations => 'ஒருங்கிணைப்புகள்';
 
   @override
-  String get feedbackBug => 'கருத்து / பிழை';
+  String get suggestFeature => 'அம்சத்தைப் பரிந்துரைக்கவும்';
 
   @override
   String get helpCenter => 'உதவி மையம்';
@@ -960,16 +960,6 @@ class AppLocalizationsTa extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used / $limit நிமிடம் இந்த மாதம் பயன்படுத்தப்பட்டுள்ளন';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used / $limit சொற்கள் இந்த மாதம் பயன்படுத்தப்பட்டுள்ளன';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used / $limit அंतर्दृष्टि இந்த மாதம் பெறப்பட்டுள்ளன';
   }
 
   @override

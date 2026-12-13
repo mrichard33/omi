@@ -478,7 +478,7 @@ class AppLocalizationsLv extends AppLocalizations {
   String get integrations => 'Integrācijas';
 
   @override
-  String get feedbackBug => 'Atsauksmes / Kļūda';
+  String get suggestFeature => 'Ieteikt funkciju';
 
   @override
   String get helpCenter => 'Palīdzības centrs';
@@ -956,16 +956,6 @@ class AppLocalizationsLv extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used no $limit min izmantots šomēnes';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used no $limit vārdiem izmantots šomēnes';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used no $limit ieskatiem iegūts šomēnes';
   }
 
   @override

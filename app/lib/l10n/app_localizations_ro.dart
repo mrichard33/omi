@@ -479,7 +479,7 @@ class AppLocalizationsRo extends AppLocalizations {
   String get integrations => 'Integrări';
 
   @override
-  String get feedbackBug => 'Feedback / Eroare';
+  String get suggestFeature => 'Sugerează o funcție';
 
   @override
   String get helpCenter => 'Centru de asistență';
@@ -959,16 +959,6 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used din $limit minute utilizate luna aceasta';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used din $limit cuvinte utilizate luna aceasta';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used din $limit perspective obținute luna aceasta';
   }
 
   @override

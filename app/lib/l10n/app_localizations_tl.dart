@@ -479,7 +479,7 @@ class AppLocalizationsTl extends AppLocalizations {
   String get integrations => 'Mga Integration';
 
   @override
-  String get feedbackBug => 'Feedback / Bug';
+  String get suggestFeature => 'Magmungkahi ng feature';
 
   @override
   String get helpCenter => 'Help Center';
@@ -960,16 +960,6 @@ class AppLocalizationsTl extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used ng $limit min na ginamit sa buwan na ito';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used ng $limit salita na ginamit sa buwan na ito';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used ng $limit insights na nakuha sa buwan na ito';
   }
 
   @override
