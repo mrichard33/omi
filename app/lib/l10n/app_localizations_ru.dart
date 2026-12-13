@@ -478,7 +478,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get integrations => 'Интеграции';
 
   @override
-  String get feedbackBug => 'Отзыв / Ошибка';
+  String get suggestFeature => 'Предложить функцию';
 
   @override
   String get helpCenter => 'Центр помощи';
@@ -957,16 +957,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'Использовано $used из $limit минут в этом месяце';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'Использовано $used из $limit слов в этом месяце';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'Получено $used из $limit инсайтов в этом месяце';
   }
 
   @override

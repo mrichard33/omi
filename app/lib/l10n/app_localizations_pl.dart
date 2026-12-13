@@ -476,7 +476,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get integrations => 'Integracje';
 
   @override
-  String get feedbackBug => 'Opinia / Błąd';
+  String get suggestFeature => 'Zaproponuj funkcję';
 
   @override
   String get helpCenter => 'Centrum pomocy';
@@ -956,16 +956,6 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'Wykorzystano $used z $limit min w tym miesiącu';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'Wykorzystano $used z $limit słów w tym miesiącu';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'Uzyskano $used z $limit spostrzeżeń w tym miesiącu';
   }
 
   @override

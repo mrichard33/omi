@@ -563,10 +563,7 @@
     "@integrations": {
         "description": "Integrations menu item"
     },
-    "feedbackBug": "প্রতিক্রিয়া / বাগ",
-    "@feedbackBug": {
-        "description": "Feedback menu item"
-    },
+    "suggestFeature": "একটি ফিচার প্রস্তাব করুন",
     "helpCenter": "সহায়তা কেন্দ্র",
     "@helpCenter": {
         "description": "Help center menu item"
@@ -1095,28 +1092,6 @@
             },
             "limit": {
                 "type": "int"
-            }
-        }
-    },
-    "wordsUsedThisMonth": "এই মাসে {limit} শব্দের মধ্যে {used} ব্যবহৃত হয়েছে",
-    "@wordsUsedThisMonth": {
-        "placeholders": {
-            "used": {
-                "type": "String"
-            },
-            "limit": {
-                "type": "String"
-            }
-        }
-    },
-    "insightsUsedThisMonth": "এই মাসে {limit} অন্তর্দৃষ্টির মধ্যে {used} প্রাপ্ত হয়েছে",
-    "@insightsUsedThisMonth": {
-        "placeholders": {
-            "used": {
-                "type": "String"
-            },
-            "limit": {
-                "type": "String"
             }
         }
     },

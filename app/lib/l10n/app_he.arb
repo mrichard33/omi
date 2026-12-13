@@ -563,10 +563,7 @@
     "@integrations": {
         "description": "Integrations menu item"
     },
-    "feedbackBug": "משוב / באג",
-    "@feedbackBug": {
-        "description": "Feedback menu item"
-    },
+    "suggestFeature": "הצעת תכונה",
     "helpCenter": "מרכז עזרה",
     "@helpCenter": {
         "description": "Help center menu item"
@@ -1095,28 +1092,6 @@
             },
             "limit": {
                 "type": "int"
-            }
-        }
-    },
-    "wordsUsedThisMonth": "{used} מתוך {limit} מילים משומשות החודש",
-    "@wordsUsedThisMonth": {
-        "placeholders": {
-            "used": {
-                "type": "String"
-            },
-            "limit": {
-                "type": "String"
-            }
-        }
-    },
-    "insightsUsedThisMonth": "{used} מתוך {limit} תובנות שהתקבלו החודש",
-    "@insightsUsedThisMonth": {
-        "placeholders": {
-            "used": {
-                "type": "String"
-            },
-            "limit": {
-                "type": "String"
             }
         }
     },

@@ -470,7 +470,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get integrations => '集成';
 
   @override
-  String get feedbackBug => '反馈 / Bug';
+  String get suggestFeature => '建议新功能';
 
   @override
   String get helpCenter => '帮助中心';
@@ -944,16 +944,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '本月已用 $used/$limit 分钟';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '本月已用 $used/$limit 单词';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '本月获得 $used/$limit 条见解';
   }
 
   @override

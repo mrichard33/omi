@@ -2738,6 +2738,7 @@ environments:
             CALLS_RECAP_MODE: {value: 'off', category: rollout}
             SILENT_DEVICE_PUSH_MODE: {value: 'off', category: rollout}
             SUMMARY_READY_PUSH_MODE: {value: 'off', category: rollout}
+            FIRST_WEEK_SILENCE_PUSH_MODE: {value: 'off', category: rollout}
             TRIAL_DECLINE_PUSH_MODE: {value: 'off', category: rollout}
             OMI_FIRESTORE_DATA_PLANE_DATABASE_ID:
               value: omi-uc1
@@ -3857,7 +3858,7 @@ environments:
           TRANSCRIPTION_FINAL_PASS_UID_ALLOWLIST: {value: vi7SA9ckQCe4ccobWNxlbdcNdC23, category: rollout}
           TRANSCRIPTION_FINAL_PASS_PERCENT: {value: '5', category: rollout}
           TRANSCRIPTION_FINAL_PASS_AUTHORITATIVE: {value: 'true', category: rollout}
-          TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'true', category: rollout}
+          TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'false', category: rollout}
           TRANSCRIPTION_SHADOW_ENABLED: {value: 'false', category: rollout}
           TRANSCRIPTION_SHADOW_KILL_SWITCH: {value: 'true', category: rollout}
           TRANSCRIPTION_SHADOW_UID_ALLOWLIST: {value: '', category: rollout}
@@ -4485,7 +4486,7 @@ environments:
               value: '9090'
               category: telemetry
             CLIENT_TELEMETRY_DEVICE_SIGNALS_EXPORT:
-              value: 'off'
+              value: 'on'
               category: telemetry
             LLM_GATEWAY_ACCOUNTING_ENABLED: {value: 'true', category: rollout}
             MEETING_NOTES_EVIDENCE_WAIT_SECONDS: {value: '25', category: rollout}
@@ -4811,7 +4812,7 @@ environments:
             TRANSCRIPTION_FINAL_PASS_BACKEND: {value: pyannote, category: rollout}
             TRANSCRIPTION_FINAL_PASS_PERCENT: {value: '5', category: rollout}
             TRANSCRIPTION_FINAL_PASS_AUTHORITATIVE: {value: 'true', category: rollout}
-            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'true', category: rollout}
+            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_KILL_SWITCH: {value: 'true', category: rollout}
             TRANSCRIPTION_SHADOW_PERCENT: {value: '0', category: rollout}
@@ -5425,6 +5426,7 @@ environments:
               value: 'true'
               category: ops_kill
             SYNC_FUTURE_CAPTURE_CLAMP_ENABLED: {value: 'true', category: rollout}
+            SYNC_RECORD_COVERAGE_PRECHECK_PERCENT: {value: '5', category: rollout}
             RECORD_SEAL_REPAIR_FRESH_ENABLED:
               value: 'true'
               category: ops_kill
@@ -5519,7 +5521,7 @@ environments:
             TRANSCRIPTION_FINAL_PASS_BACKEND: {value: pyannote, category: rollout}
             TRANSCRIPTION_FINAL_PASS_PERCENT: {value: '5', category: rollout}
             TRANSCRIPTION_FINAL_PASS_AUTHORITATIVE: {value: 'true', category: rollout}
-            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'true', category: rollout}
+            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_KILL_SWITCH: {value: 'true', category: rollout}
             TRANSCRIPTION_SHADOW_PERCENT: {value: '0', category: rollout}
@@ -6192,7 +6194,7 @@ environments:
             TRANSCRIPTION_FINAL_PASS_BACKEND: {value: pyannote, category: rollout}
             TRANSCRIPTION_FINAL_PASS_PERCENT: {value: '5', category: rollout}
             TRANSCRIPTION_FINAL_PASS_AUTHORITATIVE: {value: 'true', category: rollout}
-            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'true', category: rollout}
+            TRANSCRIPTION_FINAL_PASS_SYNC_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_ENABLED: {value: 'false', category: rollout}
             TRANSCRIPTION_SHADOW_KILL_SWITCH: {value: 'true', category: rollout}
             TRANSCRIPTION_SHADOW_PERCENT: {value: '0', category: rollout}
@@ -6630,6 +6632,7 @@ environments:
             BATCH_PIPELINE_PROJECTION_PAGINATION_ENABLED: {value: 'true', category: rollout}
             BATCH_PIPELINE_ASYNC_PROJECTION_ENABLED: {value: 'true', category: rollout}
             BATCH_PIPELINE_RECOVERY_MODE: {value: 'on', category: rollout}
+            ENRICHMENT_STUCK_DEFER_PROGRESSIVE_BACKOFF: {value: 'true', category: rollout}
             RECORD_WAL_HANDOFF_ENABLED: {value: 'false', category: rollout}
             RECORD_WAL_HANDOFF_SETTLE_ENABLED: {value: 'false', category: rollout}
             GO_BATCH_WORKERD_URL:
@@ -7045,6 +7048,7 @@ environments:
             CALLS_RECAP_MODE: {value: 'off', category: rollout}
             SILENT_DEVICE_PUSH_MODE: {value: 'on', category: rollout}
             SUMMARY_READY_PUSH_MODE: {value: 'on', category: rollout}
+            FIRST_WEEK_SILENCE_PUSH_MODE: {value: dry_run, category: rollout}
             TRIAL_DECLINE_PUSH_MODE: {value: 'on', category: rollout}
             FIRESTORE_DATABASE_ID:
               value: omi-uc1

@@ -475,7 +475,7 @@ class AppLocalizationsFi extends AppLocalizations {
   String get integrations => 'Integraatiot';
 
   @override
-  String get feedbackBug => 'Palaute / Virhe';
+  String get suggestFeature => 'Ehdota ominaisuutta';
 
   @override
   String get helpCenter => 'Ohjekeskus';
@@ -953,16 +953,6 @@ class AppLocalizationsFi extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used/$limit min käytetty tässä kuussa';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used/$limit sanaa käytetty tässä kuussa';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used/$limit näkemystä saavutettu tässä kuussa';
   }
 
   @override

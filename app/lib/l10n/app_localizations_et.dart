@@ -477,7 +477,7 @@ class AppLocalizationsEt extends AppLocalizations {
   String get integrations => 'Integratsioonid';
 
   @override
-  String get feedbackBug => 'Tagasiside / viga';
+  String get suggestFeature => 'Soovita funktsiooni';
 
   @override
   String get helpCenter => 'Abikeskus';
@@ -955,16 +955,6 @@ class AppLocalizationsEt extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used/$limit min kasutatud sel kuul';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used/$limit sõna kasutatud sel kuul';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used/$limit ülevaadet saadud sel kuul';
   }
 
   @override

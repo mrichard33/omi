@@ -480,7 +480,7 @@ class AppLocalizationsEl extends AppLocalizations {
   String get integrations => 'Ενσωματώσεις';
 
   @override
-  String get feedbackBug => 'Σχόλια / Σφάλμα';
+  String get suggestFeature => 'Προτείνετε μια λειτουργία';
 
   @override
   String get helpCenter => 'Κέντρο Βοήθειας';
@@ -960,16 +960,6 @@ class AppLocalizationsEl extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used από $limit λεπτά χρησιμοποιήθηκαν αυτόν τον μήνα';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used από $limit λέξεις χρησιμοποιήθηκαν αυτόν τον μήνα';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used από $limit πληροφορίες αποκτήθηκαν αυτόν τον μήνα';
   }
 
   @override

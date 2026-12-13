@@ -479,7 +479,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get integrations => 'Integrációk';
 
   @override
-  String get feedbackBug => 'Visszajelzés / hiba';
+  String get suggestFeature => 'Funkció javaslata';
 
   @override
   String get helpCenter => 'Súgó központ';
@@ -960,16 +960,6 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used / $limit perc felhasználva ebben a hónapban';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used / $limit szó felhasználva ebben a hónapban';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used / $limit betekintés nyerve ebben a hónapban';
   }
 
   @override

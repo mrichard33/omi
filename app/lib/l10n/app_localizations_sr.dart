@@ -476,7 +476,7 @@ class AppLocalizationsSr extends AppLocalizations {
   String get integrations => 'Интеграције';
 
   @override
-  String get feedbackBug => 'Повратна информација / Грешка';
+  String get suggestFeature => 'Предложи функцију';
 
   @override
   String get helpCenter => 'Центар за помоћ';
@@ -954,16 +954,6 @@ class AppLocalizationsSr extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used од $limit минута коришћено овог месеца';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used од $limit речи коришћено овог месеца';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used од $limit увида стечено овог месеца';
   }
 
   @override

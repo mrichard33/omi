@@ -473,7 +473,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get integrations => 'التكاملات';
 
   @override
-  String get feedbackBug => 'ملاحظات / خطأ';
+  String get suggestFeature => 'اقترح ميزة';
 
   @override
   String get helpCenter => 'مركز المساعدة';
@@ -950,16 +950,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used من $limit دقيقة مستخدمة هذا الشهر';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used من $limit كلمة مستخدمة هذا الشهر';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used من $limit رؤية تم اكتسابها هذا الشهر';
   }
 
   @override

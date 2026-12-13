@@ -479,7 +479,7 @@ class AppLocalizationsBg extends AppLocalizations {
   String get integrations => 'Интеграции';
 
   @override
-  String get feedbackBug => 'Обратна връзка / Грешка';
+  String get suggestFeature => 'Предложете функция';
 
   @override
   String get helpCenter => 'Център за помощ';
@@ -959,16 +959,6 @@ class AppLocalizationsBg extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return '$used от $limit мин използвани този месец';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return '$used от $limit думи използвани този месец';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return '$used от $limit прозрения получени този месец';
   }
 
   @override

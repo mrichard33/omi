@@ -22,14 +22,16 @@ func TestCommandTestingUsesProductionDependencyGraph(t *testing.T) {
 	}
 }
 
-func TestCommandTestingExceptionsShrink(t *testing.T) {
+func TestCommandTestingRejectsFormerExceptions(t *testing.T) {
 	t.Parallel()
-	pkg := buildPackage{Name: "main", Deps: []string{"testing"}}
-	if found := commandTesting("cmd/workerd", pkg); len(found) > 0 {
-		t.Fatal(found)
+	for _, dir := range []string{"cmd/batchreplayd", "cmd/batchshadowd", "cmd/jobd", "cmd/workerd"} {
+		pkg := buildPackage{Name: "main", Deps: []string{"testing"}}
+		expect(t, commandTesting(dir, pkg), "depends on testing")
+		pkg.Deps = nil
+		if found := commandTesting(dir, pkg); len(found) > 0 {
+			t.Fatal(found)
+		}
 	}
-	pkg.Deps = nil
-	expect(t, commandTesting("cmd/workerd", pkg), "obsolete")
 }
 
 func TestFixtureOrder(t *testing.T) {
@@ -71,10 +73,10 @@ func TestSafe(t *testing.T) {
 	}
 }
 
-func TestDesktopExceptionCoversOnlyOneRedisOpen(t *testing.T) {
+func TestDesktopRejectsEveryLateRedisOpen(t *testing.T) {
 	t.Parallel()
 	const path = "internal/adapters/desktopstore/emulator_test.go"
-	for count, want := range []int{1, 0, 1} {
+	for count, want := range []int{0, 1, 2} {
 		body := `package desktopstore_test
 import r "` + module + `/internal/platform/redisx/redistest"
 func TestPublicRoutesWithRedisAndFirestoreFences(t *testing.T) {

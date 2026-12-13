@@ -475,7 +475,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get integrations => 'การเชื่อมต่อ';
 
   @override
-  String get feedbackBug => 'คำติชม / รายงานข้อผิดพลาด';
+  String get suggestFeature => 'เสนอฟีเจอร์';
 
   @override
   String get helpCenter => 'ศูนย์ช่วยเหลือ';
@@ -952,16 +952,6 @@ class AppLocalizationsTh extends AppLocalizations {
   @override
   String minsUsedThisMonth(String used, int limit) {
     return 'ใช้ไป $used จาก $limit นาทีในเดือนนี้';
-  }
-
-  @override
-  String wordsUsedThisMonth(String used, String limit) {
-    return 'ใช้ไป $used จาก $limit คำในเดือนนี้';
-  }
-
-  @override
-  String insightsUsedThisMonth(String used, String limit) {
-    return 'ได้รับข้อมูลเชิงลึก $used จาก $limit รายการในเดือนนี้';
   }
 
   @override
