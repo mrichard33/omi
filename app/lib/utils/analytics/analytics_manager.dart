@@ -205,6 +205,7 @@ class AnalyticsManager {
     if (adapter is AnalyticsIdentityAdapter && !_identityKnown) return;
     final reset = _identityResetNeeded;
     final epoch = _identityEpoch;
+    if (reset) currentScreen.value = null; // the SDK reset drops its saved screen too
     try {
       String? distinctId = _boundIdentity;
       if (adapter is AnalyticsIdentityAdapter) {
@@ -376,6 +377,7 @@ class AnalyticsManager {
   @visibleForTesting
   static void resetForTesting() {
     _adapter = null;
+    currentScreen.value = null;
     _initStarted = false;
     _pendingTimedEvents.clear();
     _lastSentPersonProperty.clear();
@@ -435,10 +437,14 @@ class AnalyticsManager {
     track(eventName, properties: properties);
   }
 
+  /// The code-defined page name now registered; read by ScreenContextObserver.
+  static final ValueNotifier<String?> currentScreen = ValueNotifier(null);
+
   void setInteractionContext({String? screenName, required String target}) =>
       PlatformService.executeIfSupported(PlatformService.isAnalyticsSupported, () {
         final adapter = _adapter;
         if (adapter == null || !adapter.isInitialized) return;
+        if (screenName != null) currentScreen.value = screenName;
         try {
           adapter.setInteractionContext(screenName: screenName, target: target);
         } catch (_) {}
@@ -589,6 +595,7 @@ class AnalyticsManager {
       try {
         adapter.disable();
         adapter.reset();
+        currentScreen.value = null;
       } catch (_) {}
       unawaited(_clearPersonPropertyCache());
     });
@@ -2018,6 +2025,7 @@ class AnalyticsManager {
         if (adapter == null) return;
         adapter.track(eventName: 'User Deleted');
         adapter.reset();
+        currentScreen.value = null;
       });
 
   // Apps Filter
@@ -2879,9 +2887,9 @@ class AnalyticsManager {
   void phoneOnlyAlertDismissed({required String trigger, required String via}) =>
       track('Phone Only Alert Dismissed', properties: {'trigger': trigger, 'via': via});
 
-  /// A save of phone-only audio reached the share sheet. [source]: row | all.
-  void phoneOnlyAudioSaved({required int count, required String source}) =>
-      track('Phone Only Audio Saved', properties: {'count': count, 'source': source});
+  /// A save of phone-only audio reached the share sheet. [source]: row | all. [skipped]: unreadable files left out.
+  void phoneOnlyAudioSaved({required int count, required String source, int skipped = 0}) =>
+      track('Phone Only Audio Saved', properties: {'count': count, 'source': source, 'skipped': skipped});
 
   /// [source]: settings | home_toast | day_page.
   void activityLogOpened({required String source}) => track('Activity Log Opened', properties: {'source': source});
