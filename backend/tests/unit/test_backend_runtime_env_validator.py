@@ -229,6 +229,7 @@ def with_memory_env(payload: str) -> str:
         {"name": "HOME_PROCESSING_MAX_AGE_SECONDS", "value": "21600"},
         {"name": "STT_CAP_DISPATCH_ENFORCEMENT", "value": "false"},
         {"name": "STT_CAP_DISPATCH_COHORT", "value": ""},
+        {"name": "CLOUD_ADMISSION_GATE_ENABLED", "value": "false"},
         {"name": "STT_CAP_DISPATCH_LANES", "value": "live"},
         {"name": "UNLIMITED_V2_BACKFILL_HOURS_CAP_ENABLED", "value": "false"},
         {"name": "UNLIMITED_V2_BACKFILL_HOURS_CAP_HOURS", "value": "24"},
@@ -356,6 +357,9 @@ def with_conversation_notes_v2_env(payload: str) -> str:
         # backend-sync finalizes conversations, so it reads this environment's frame docs.
         flags + r'\n        {"name": "OMI_VERTEX_RESERVATION_PROJECT", "value": "based-hardware-dev"},'
         r'\n        {"name": "BUCKET_SCREEN_FRAMES", "value": "based-hardware-prod-screen-frames"},'
+        r'\n        {"name": "BUCKET_CHAT_FILES", "value": ""},'
+        r'\n        {"name": "BUCKET_MEMORIES_RECORDINGS", "value": ""},'
+        r'\n        {"name": "BUCKET_OMIGLASS", "value": ""},'
         r'\n        {"name": "TYPESENSE_HOST_PORT", "value": "443"},'
         r'\n        {"name": "TYPESENSE_HOST", "valueFrom": {"secretKeyRef": {"name": "TYPESENSE_HOST", "key": "latest"}}},'
         r'\n        {"name": "TYPESENSE_API_KEY", "valueFrom": {"secretKeyRef": {"name": "TYPESENSE_API_KEY", "key": "latest"}}},',
