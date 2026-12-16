@@ -137,18 +137,18 @@ Its wall/RTF scenarios remain unqualified until the lead fills the timing table.
 
 ### Protected record custody
 
-While a protected owner admits Go sessions (`to_go` or `go`), the native
-record drain can finish an existing `record_pending` reservation on Python.
-The reservation must match the owner, conversation, privacy generation and
-canonical record identity. The admission transaction checks the current seal
-and claims the content ledger with the jobs. A partial page also checks the
-original record ledger. Under `go`, only native record results can append to
-the Python log. Ordinary sync and WAL admission keep their existing fences.
+Under `to_go`, `go` or `to_python`, Python may finish native `record_pending`
+reservations for protected and external (`go_batch_external=true`) owners,
+even after the percentage closes. Admission checks the owner, conversation,
+privacy generation, canonical record identity and current seal, then claims
+the ledger with the jobs. Partial pages also check the parent ledger.
+Under `go` and `to_python`, only native results may append to the Python log.
+Ordinary sync and WAL fences remain in force. During `to_python`, ordinary
+Python admission and merge wait for sealed handback to complete.
 
-With `GO_BATCH_NATIVE_RECORD_ROUTE=on`, an eligible listed record may go to
-workerd. Its claim rechecks the owner epoch, reservation and sealed revision
-before writing the Go fence and submit token. Ambiguous replies retain Go
-custody. The reverse seal (`to_python`) and external pins grant no exception.
+Only eligible listed protected owners with `GO_BATCH_NATIVE_RECORD_ROUTE=on`
+may submit native audio to Go. The claim rechecks the epoch, reservation and
+sealed revision before writing the fence and token. Ambiguous replies retain Go custody.
 
 ### Batch projection summary custody
 
@@ -642,11 +642,7 @@ intent or provider budget. Dev retains its existing queue. To roll back queue
 isolation, clear `BATCH_PIPELINE_RECOVERY_TASKS_QUEUE` on integration; keep
 request-based recovery enabled. Queued wakes in either queue remain fenced.
 The maintenance leader can also hand recently admitted, still-held units to the same recovery path
-oldest first. Set `BATCH_PIPELINE_RECOVERY_FRESH_WINDOW_SECONDS` (60 seconds to six hours) and
-admit the account to `recovery_fresh_dispatch` to enable this pass. The optional
-`BATCH_PIPELINE_RECOVERY_CATCHUP_WINDOW_SECONDS` must exceed the fresh window and may extend to
-the seven-day held expiry. It drains older work in batches of one eighth the configured dispatch size.
-Both windows default to off. The ordinary sweep keeps serving other units.
+oldest first. Set `BATCH_PIPELINE_RECOVERY_FRESH_WINDOW_SECONDS` (60 seconds to six hours) and admit the account to `recovery_fresh_dispatch` to enable this pass. The optional `BATCH_PIPELINE_RECOVERY_CATCHUP_WINDOW_SECONDS` must exceed the fresh window and may extend to the seven-day held expiry, draining older work in batches of one eighth the configured dispatch size; both windows default to off while the ordinary sweep keeps serving other units. `BATCH_PIPELINE_PARKED_EMPTY_ASR_RECOVERY_ENABLED` (default off) with `_OWNERS` (`sha256(uid)[:12]` tags or `*`) or `_UNITS` and `_MAX_PER_HOUR` (default 200) returns parked, never-attempted non-language `empty_asr` holds to `quarantined`/`held`; see [parked empty_asr recovery](../runbooks/batch-language-recovery.md#parked-non-language-empty_asr-units).
 
 The target is `BATCH_PIPELINE_RECOVERY_TASK_AUDIENCE` (integration's own HTTPS
 origin, declared separately from the worker audience in dev and prod) plus
