@@ -49,6 +49,9 @@ class HomeDiscoveryPrompts extends StatefulWidget {
 }
 
 class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with WidgetsBindingObserver {
+  // A missing pendant is not evidence that this account never entered AI control.
+  static String _agentControlKey(String uid) => 'homeDiscovery/agentControl/v1/$uid';
+
   String? _flagUid;
   Future<HomeDiscoveryFlags?>? _flags;
   Timer? _flagRefresh;
@@ -115,7 +118,8 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
       _midnight?.cancel();
       return widget.fallback;
     }
-    if (uid.isNotEmpty && ownsPendant && _flags == null) {
+    final checkFlags = uid.isNotEmpty && (ownsPendant || SharedPreferencesUtil().getBool(_agentControlKey(uid)));
+    if (checkFlags && _flags == null) {
       _refreshFlags();
     }
     return HomeAgentCard(
@@ -124,10 +128,12 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
         key: ValueKey(uid),
         future: _flags,
         builder: (context, snapshot) {
-          if (!ownsPendant || uid.isEmpty) return agent ?? widget.fallback;
+          if (!checkFlags) return agent ?? widget.fallback;
           if (snapshot.connectionState != ConnectionState.done) return widget.fallback;
           final flags = snapshot.data;
           if (flags == null) return widget.fallback;
+          // Disconnect never assigns a slot. Only an explicit off result restores the ordinary card for control.
+          if (!ownsPendant) return flags.agent ? widget.fallback : agent ?? widget.fallback;
           if (!flags.agent && !flags.mac && !flags.tasks) return agent ?? widget.fallback;
           return _choose(context, uid, flags, agent);
         },
@@ -161,25 +167,35 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
         ? context.select<ActionItemsProvider?, int?>((provider) => provider?.unresolvedTaskCount)
         : null;
     final canShowTasks = taskCount != null && homeTasksPromptDue(taskCount, now, prefs.getInt(tasksKey));
+
+    Widget visibleOpportunity({
+      required HomeDiscoveryPrompt card,
+      required String Function(String) assign,
+      required void Function(String) record,
+      required Widget treatment,
+    }) {
+      return _VisibleOpportunity(
+        key: ValueKey((uid, today, card)),
+        choose: () {
+          if (!mounted || !_foreground || !_onHome || prefs.uid != uid || homeDiscoveryLocalDay(clock.now()) != today) {
+            return null;
+          }
+          final arm = widget.assignArm?.call(card, uid) ?? assign(uid);
+          _record(card, arm, record);
+          return arm == 'test';
+        },
+        control: fallback,
+        treatment: treatment,
+      );
+    }
+
     switch (prompt) {
       case HomeDiscoveryPrompt.mac:
         if (!canShowMac) return fallback;
-        return _MacOpportunity(
-          key: ValueKey((uid, today)),
-          choose: () {
-            if (!mounted ||
-                !_foreground ||
-                !_onHome ||
-                prefs.uid != uid ||
-                homeDiscoveryLocalDay(clock.now()) != today) {
-              return null;
-            }
-            const mac = HomeDiscoveryPrompt.mac;
-            final arm = widget.assignArm?.call(mac, uid) ?? HomeDiscoveryPromptGate.macArm(uid);
-            _record(mac, arm, HomeDiscoveryPromptGate.recordMac);
-            return arm == 'test';
-          },
-          control: fallback,
+        return visibleOpportunity(
+          card: HomeDiscoveryPrompt.mac,
+          assign: HomeDiscoveryPromptGate.macArm,
+          record: HomeDiscoveryPromptGate.recordMac,
           treatment: _observed(
               uid,
               HomeDiscoveryPrompt.mac,
@@ -206,34 +222,35 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
               )),
         );
       case HomeDiscoveryPrompt.tasks:
-        if (!canShowTasks ||
-            !_showTest(HomeDiscoveryPrompt.tasks, uid, HomeDiscoveryPromptGate.tasksArm,
-                HomeDiscoveryPromptGate.recordTasks)) {
-          return fallback;
-        }
+        if (!canShowTasks) return fallback;
         final count = taskCount;
-        return _observed(
-            uid,
-            HomeDiscoveryPrompt.tasks,
-            now,
-            HomeTasksCardShown(count: count),
-            HomePromptCardRow(
-              key: const ValueKey('home_tasks_card'),
-              icon: Icons.task_alt,
-              label: context.l10n.homeUnresolvedTasks(count),
-              onTap: () {
-                const TypedEvents().emit(HomeTasksCardTapped(count: count));
-                unawaited(prefs.saveInt(tasksKey, clock.now().millisecondsSinceEpoch));
-                setState(() {});
-                context.read<HomeProvider>().setIndex(HomeProvider.tasksTab);
-                unawaited(context.read<ActionItemsProvider>().forceRefreshActionItems());
-              },
-              onDismiss: () {
-                const TypedEvents().emit(const HomeTasksCardDismissed());
-                unawaited(prefs.saveInt(tasksKey, clock.now().millisecondsSinceEpoch));
-                setState(() {});
-              },
-            ));
+        return visibleOpportunity(
+          card: HomeDiscoveryPrompt.tasks,
+          assign: HomeDiscoveryPromptGate.tasksArm,
+          record: HomeDiscoveryPromptGate.recordTasks,
+          treatment: _observed(
+              uid,
+              HomeDiscoveryPrompt.tasks,
+              now,
+              HomeTasksCardShown(count: count),
+              HomePromptCardRow(
+                key: const ValueKey('home_tasks_card'),
+                icon: Icons.task_alt,
+                label: context.l10n.homeUnresolvedTasks(count),
+                onTap: () {
+                  const TypedEvents().emit(HomeTasksCardTapped(count: count));
+                  unawaited(prefs.saveInt(tasksKey, clock.now().millisecondsSinceEpoch));
+                  setState(() {});
+                  context.read<HomeProvider>().setIndex(HomeProvider.tasksTab);
+                  unawaited(context.read<ActionItemsProvider>().forceRefreshActionItems());
+                },
+                onDismiss: () {
+                  const TypedEvents().emit(const HomeTasksCardDismissed());
+                  unawaited(prefs.saveInt(tasksKey, clock.now().millisecondsSinceEpoch));
+                  setState(() {});
+                },
+              )),
+        );
       case HomeDiscoveryPrompt.agent:
         if (agent == null) return widget.fallback;
         if (!flags.agent ||
@@ -256,6 +273,11 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
     final arm = widget.assignArm?.call(prompt, uid) ?? assign(uid);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_foreground || !_onHome || SharedPreferencesUtil().uid != uid) return;
+      if (prompt == HomeDiscoveryPrompt.agent && arm == 'control') {
+        final prefs = SharedPreferencesUtil();
+        final key = _agentControlKey(uid);
+        if (!prefs.getBool(key)) unawaited(prefs.saveBool(key, true));
+      }
       _record(prompt, arm, record);
     });
     return arm == 'test';
@@ -287,18 +309,18 @@ class _HomeDiscoveryPromptsState extends State<HomeDiscoveryPrompts> with Widget
 
 /// Measure the same insertion point before choosing either arm. The control
 /// fallback can have zero height, so observing its pixels would bias enrollment.
-class _MacOpportunity extends StatefulWidget {
-  const _MacOpportunity({super.key, required this.choose, required this.control, required this.treatment});
+class _VisibleOpportunity extends StatefulWidget {
+  const _VisibleOpportunity({super.key, required this.choose, required this.control, required this.treatment});
 
   final bool? Function() choose;
   final Widget control;
   final Widget treatment;
 
   @override
-  State<_MacOpportunity> createState() => _MacOpportunityState();
+  State<_VisibleOpportunity> createState() => _VisibleOpportunityState();
 }
 
-class _MacOpportunityState extends State<_MacOpportunity> {
+class _VisibleOpportunityState extends State<_VisibleOpportunity> {
   bool? _test;
 
   @override

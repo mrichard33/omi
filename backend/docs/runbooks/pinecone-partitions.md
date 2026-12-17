@@ -101,7 +101,7 @@ and hashes below describe the required schema; these are not ready-made GO files
 |---|---|
 | `schema_version` | Integer `1` |
 | `index_name` | Exact target index |
-| `implementation_commit` | Full 40-character source commit |
+| `implementation_commit` | Full 40-character source commit; production apply refuses unless the operator runs from a clean checkout (`git status --porcelain` empty) whose `git rev-parse HEAD` equals it |
 | `pilot_proof_commit` | Optional. Full 40-character lowercase commit the GO proof ran on; the reviewer confirms every commit since then preserves the migration contract. Omitted means the proof must match `implementation_commit` |
 | `reviewed_by`, `reviewed_at` | Reviewer identity and UTC/offset timestamp within 24 hours |
 | `writer_inventory_complete` | Boolean `true`, asserted only after the inventory review |
@@ -122,9 +122,9 @@ A test-user GO proof requires `schema_version: 1`, `status: "GO"`, an
 `implementation_commit` matching the fleet's `pilot_proof_commit` (or its
 `implementation_commit` when that field is omitted), all seven names in `families_verified`,
 `real_user_path_verified: true`, `cleanup_verified: true`, integer `repeats >= 3`,
-and nonempty hashed `artifacts`. For `--pilot`, include
-`allowed_production_test_uids`. For general rollout, require
-`stage: "production_pilot"` and the exact production `index_name`.
+nonempty hashed `artifacts` and the exact target `index_name`. For `--pilot`,
+include `allowed_production_test_uids`. For general rollout, require
+`stage: "production_pilot"`.
 
 The CLI validates structure and artifact hashes; it cannot independently infer
 that a screenshot, runtime inspection or a reviewer's assertion is truthful.
@@ -209,6 +209,60 @@ batch (ID listing by the owner's ID prefix, 1 RU per 100 IDs) and re-count befor
 the next. Any increase means a pre-partition process, such as an old checkout's
 script, wrote the legacy copy. Stop and resync that owner from its bucket. The
 count cannot see an old-code update to an existing ID, so it detects inserts only.
+
+## New owners start partitioned (opt-in: ns2, ns4)
+
+Off by default: `PINECONE_NEW_OWNER_PARTITION_FAMILIES=off` registers every
+first-seen owner as `legacy`, exactly as before SCA-8262. Opt in per fleet with
+`ns2,ns4` only after a fleet review of this code.
+
+When opted in, serving code registers a first-seen owner in a listed family as
+`partitioned` only if both checks pass, and as `legacy` otherwise:
+
+1. **Account age (no provider IO).** `users/<uid>.created_at` on the data-plane
+   Firestore must be an aware timestamp at or after
+   `PINECONE_NEW_OWNER_CUTOFF_ISO` (default `2026-12-17T00:00:00Z`). A missing,
+   unreadable, naive or older value registers `legacy` with zero Pinecone
+   probes. Every serving writer created a route row before provider IO long
+   before the cutoff, so a post-cutoff account cannot hold shared-namespace
+   vectors without a row; a dormant pre-cutoff owner can, and a stale empty
+   probe must never strand it.
+2. **Shared namespace empty.** One filtered top-1 query of the shared namespace
+   (`caller=new_owner_route_probe`). Any match, timeout or error registers
+   `legacy`.
+
+Owners that already have a row are never probed and pay nothing extra. Rows the
+probe placed carry `registration_source: new_owner_probe`.
+
+Kill switch: set `PINECONE_NEW_OWNER_PARTITION_FAMILIES=off` and roll the fleet.
+Owners already registered keep their committed route.
+
+### Audit and recover auto-partitioned owners
+
+```bash
+backend/.venv/bin/python backend/scripts/migrate_pinecone_partitions.py \
+  --index memories-backend --audit-auto-partitioned --since 2026-12-17T08:30:00Z \
+  --output-dir "$PRIVATE_DIR" [--apply]
+```
+
+The audit scans `mode == partitioned` route rows (bounded by `--max-route-docs`,
+one Firestore read each, plus one read per candidate route and `users` doc) and
+keeps those stamped `new_owner_probe` or, for rows written before the stamp,
+created at or after `--since`. Rows a verified operator cutover produced
+(`last_receipt_id`) are never candidates. For each candidate it runs one
+filtered top-1 shared-namespace query (bounded by `--max-provider-requests`)
+and classifies:
+
+- `keep`: account created after the cutoff and the shared copy is empty.
+- `reset_eligible` / `reset` (`--apply`): never written (revision 0, nothing
+  pending or uncertain), so its partition holds nothing of this owner. The
+  reset is one transaction that re-checks revision 0 and flips the row to
+  `legacy`; a concurrent write admission makes it refuse. No Pinecone writes.
+- `rollback_required`: the partition was written. Do not reset; move it back
+  with the verified copy: `--uid <uid> --family <family> --rollback --apply`.
+
+Exit `0`/`GO` means every candidate is `keep`, `reset` or (dry run)
+`reset_eligible` and the scan finished; otherwise `PARTIAL`.
 
 ## Receipts, interruption and recovery
 

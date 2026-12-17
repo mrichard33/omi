@@ -180,6 +180,68 @@ checkpoints (`pendant_custody_checkpoints`, SCA-7213). `wals.json`, `wals_backup
   rollback without the flip leaves an older build reading the pre-import `wals.json`. Turning the
   flag back off imports the JSON index again in full.
 
+### Working set (SCA-6336 PR 2)
+
+While the store is the index, the phone ledger holds only its working set in RAM: every
+resident row (`WalSqliteStore.residentRow`: anything not terminal, held for the user, on-device,
+a playback copy, a batch hold or unconfirmed) plus the newest 200 terminal rows
+(`walWarmTerminalRows`). Every older terminal row is *cold*: it stays in `wal_index.sqlite` only.
+The boundary is fixed per load (`WalFileManager.sqliteColdBefore`); the JSON index (kill switch)
+always loads every row. `wal_working_set.dart` owns it.
+
+- **Nothing is lost by not loading.** Deltas only write rows the ledger changed or removed, so a
+  cold row is never rewritten or deleted by a save. A full-snapshot writer replaces only the
+  working set (`replaceWarm`).
+- **Writers of history read it in first** (`_hydrateCold`), so their existing rules run unchanged:
+  retention (every confirmed phone copy the sweep could delete), Manage Storage "Free up space" and
+  "Delete everything" (`prepareStorageClear` and the delete-all paths), account purge and the
+  deleted-account purge at load (by `owner_uid`), a duplicate intake (`addExternalWal`, by
+  `wal_id`) and a user delete of a history row. Rows read in and kept are evicted again
+  (`_evictCold`) only when clean: no pending change, not uploading, leased, claimed or resident.
+- **File references count cold rows.** A file another row names is never deleted: the deletion
+  paths also count cold rows naming the file (`coldFileReferences`). A reference is a row's
+  `file_path` basename, case-folded; a reclaimed row (`file_path=null`) names nothing, as in
+  existing-install retention. A count the cold set changed under is read again; a count still
+  unknown is never zero: the delete keeps the file and the row, and retention defers its pass.
+  The orphan census, receipt purges and batch-journal recovery already read every SQLite row,
+  every owner.
+- **Confirmed-copy reclaim.** Existing-install retention reclaims cold rows straight in SQLite
+  (`file_path=null`, `audio_reclaimed=true`) after their unlink. A hydrate waits out a running pass
+  and reads again if one ran meanwhile, so the ledger never adopts, or writes back, a path already
+  unlinked.
+- **Sign-out.** Ownerless cold rows are stamped with the signed-in account in SQLite, as the
+  ledger stamps the rows it holds at sign-out (native batch receipts excepted, as at load): first
+  when that account's ledger loads, so an interrupted sign-out leaves none, and again at sign-out. The next load and
+  every cold read wait for that write, so the next account never lists them. A row whose stamped
+  identity is taken is a twin of that account's row (same file or device slot): the twin's row is
+  dropped and its file stays with the owning row, so no later stamp, load or export can re-key it to
+  another account. Sign-out records the outgoing uid in `wal_owner_stamp_pending_uid` unless an
+  earlier stamp is pending. Settings sign-out and onboarding's "Use a Different Account" both
+  leave that key on disk throughout the reset. Only a committed stamp clears it.
+  While it is pending, a load stamps with that uid, never the signed-in one, and cold reads list
+  no ownerless row to anyone, as after a failed write in the same process (native batch receipts
+  excepted: never admitted without an owner, intake resolves theirs).
+- **Native intake.** Before resolving any owner, intake reads every cold row naming a listed
+  `audio_omibatch` file, any owner, into the ledger (`readNativeFilesFromHistory`), so a file
+  another account holds in history keeps that row's ownership and a same-owner re-intake is a
+  duplicate, never new audio. A duplicate gives back the storage it reserved.
+- **Source-frame ordinals.** A capture root is one process's UUID, so cold rows from earlier
+  launches never share it; an evicted row's high-water mark is kept in RAM so a root never reuses
+  an ordinal in-process.
+- **Background.** Nothing scans cold history while the app is in the background: retention
+  sweeps (one ends every upload pass) keep to the working set, and a file whose cold references
+  are then unknown is kept; cold copies are reclaimed by the next foreground sweep, as
+  existing-install retention does. Low-disk relief still reads. The Offline Sync summary is read
+  lazily, when a screen shows totals. A new recording (started at or after the boundary) never
+  needs a cold lookup; native intake still reads cold rows for files the ledger does not hold.
+- **Row keys.** Each row keeps its `walRowKey`, rebuilt only when an identity field changes; the
+  working-set load and cold reads build it on the SQLite worker. The shadow-key set is rebuilt
+  only when a row joins, leaves or changes.
+- **Readers.** Local playback falls back to SQLite for rows stamped with the conversation or
+  overlapping its window. Offline Sync lists cold rows in pages of 100 below the working set, loaded
+  when the list end becomes visible, with totals and Manage Storage amounts from one summary pass
+  off the UI isolate (`SyncedHistoryPager`).
+
 ## Synced retention policy
 
 Confirmed audio stays on the phone after release so recent conversations play locally. Which
@@ -680,7 +742,8 @@ rolling 24 hours, and rows this phone may still upload (`inProgress`, `miss`,
 count: the server already holds their bytes and owes only a verdict, and a server
 processing backlog must not stop adoption while orphans age out. Terminal rows
 (`corrupted`, `outsideRecoveryWindow`, `unsupportedAudio`) never upload again and
-do not count either.
+do not count either, nor do `onDeviceOnly` or `holdForUser` rows: they move only
+on an explicit user action, and thousands of phone backups starved adoption.
 Timestamped reservations fsync to a device-local budget file before row admission; a crash/failure may spend budget
 without adoption, conservatively delaying the next pass. A torn budget blocks
 adoption; logout cannot clear this budget with account preferences. Each nonempty pass
@@ -841,9 +904,9 @@ The derived state never grants retention or deletion authority.
 
 | Original audio | Automatic work | Cloud handoff |
 | --- | --- | --- |
-| Phone capture without a result | Local runner with overflow enabled | Review eligible originals, then confirm the displayed duration |
+| Phone capture without a result | Local runner with overflow enabled | Pick recordings in On-device recordings, then confirm the selected duration |
 | Live copy linked to a conversation | Wait for exact transcript coverage | Excluded from review and repeat recognition |
-| Drained device audio | Local runner with drain-time consent | Confirmed pendant Sync |
+| Drained device audio | Local runner with drain-time consent | Confirmed pendant Sync, or picked like phone capture |
 | Kept for allowance | Local runner | Use This Month's Minutes |
 | User hold, prepared transcript, local result, server receipt | Existing hold, recovery or receipt owner | Excluded from review |
 
@@ -854,7 +917,11 @@ frame with a different route splits that tail synchronously. The usual crash
 window for frames still in memory remains. An old socket cannot take new-route
 frames even if the settings notification runs late.
 
-Review takes a single-use snapshot bound to the ledger, account, generation,
+Nothing is preselected and nothing moves on a mode switch. The user picks
+recordings one by one; a sibling in the same recording session with transcription
+evidence excludes only recordings whose own time overlaps it (unknown time fails
+closed), since a job covers only the time it recorded.
+Review takes a single-use snapshot of exactly the picked rows, bound to the ledger, account, generation,
 route revision and recording identities. New arrivals are excluded. Confirmation
 rechecks the files, claims, consent and evidence before modifying any row. The
 existing index stores the authorized change to `onDeviceOnly`, preserving
