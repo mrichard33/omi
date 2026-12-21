@@ -60,6 +60,12 @@ GO_HANDBACK = Counter(
 )
 GO_HANDBACK.labels('complete')
 GO_HANDBACK.labels('pending')
+# Only these labels may reach logs. Never forward exception text or owner identifiers.
+_CUSTODY_CONFLICT_CAUSES = {
+    'Go Batch handback epoch changed': 'epoch_changed',
+    'owner is outside external Go Batch custody': 'outside_external_custody',
+    'upload already has conflicting durable custody': 'durable_receipt_conflict',
+}
 GO_STEP0_REFUSALS = Counter(
     'omi_batch_pipeline_go_step0_refusals_total',
     'Step 0 Go Batch admission refusals before the Firestore pin read',
@@ -251,8 +257,8 @@ async def enroll_external_owner(uid, store, content_id, pin, previous, mode, pol
         or mode is not LegacySyncMode.DARK
         or any(exclusions)
         or not session_log_configured()
-        or step0_session_cohort_contains(uid)
-        or not external_session_cohort_contains(uid)
+        # The durable pin also routes future Record retries, even for a backfill.
+        or not external_record_enabled(uid, policy)
     ):
         return pin, None
     try:
@@ -306,6 +312,8 @@ async def resume_external_handback(uid, store, pin) -> EnginePin:
         raise
     except GoCustodyConflict as error:
         batch_rollout.custody_conflict.inc()
+        cause = _CUSTODY_CONFLICT_CAUSES.get(str(error), 'unknown')
+        logger.warning('event=go_custody_conflict cause=%s', cause)
         raise GoAdmissionUnavailable('Go Batch custody conflict') from error
     except GoCohortRefused as error:
         raise GoAdmissionUnavailable('Go Batch owner cannot hand back') from error

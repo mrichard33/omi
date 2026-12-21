@@ -20,6 +20,8 @@ let systemShouldFail = false
 // Like production startTranscription: a failed start reports through cb.onError
 // first, then rejects.
 let systemFailMessage: string | null = null
+// One stop spy per system-lane start (each also counts on stops.system).
+const systemStops: Array<ReturnType<typeof vi.fn>> = []
 
 // The REAL conversationFinalize module runs; only its transport is stubbed.
 const finalizePost = vi.fn(async () => ({ data: {} }))
@@ -42,6 +44,11 @@ vi.mock('../lib/transcriptionClient', () => ({
         const error = new Error(systemFailMessage)
         cb.onError(error)
         throw error
+      }
+      if (source === 'system') {
+        const stop = vi.fn(() => stops.system())
+        systemStops.push(stop)
+        return { stop, finalize: vi.fn() }
       }
       return { stop: stops[source], finalize: vi.fn() }
     }
@@ -100,6 +107,7 @@ beforeEach(() => {
   systemShouldFail = false
   systemFailMessage = null
   vi.useRealTimers()
+  systemStops.length = 0
   live.health = 'inactive'
   live.waitForReady.mockReset()
   live.waitForReady.mockImplementation(async () => {
@@ -409,5 +417,65 @@ describe('startMeetingSession — conversation finalize', () => {
     await vi.advanceTimersByTimeAsync(FINALIZE_GRACE_MS)
     expect(finalizePost).not.toHaveBeenCalled()
     vi.useRealTimers()
+  })
+})
+
+// WIN-MEET-001: a quiet system lane closes 1008 `Idle timeout`; it reconnects through
+// the system-lane backoff instead of reporting. Quota and source errors report at once.
+describe('meeting system lane idle restart', () => {
+  const IDLE =
+    'Omi transcription stopped: Omi /v4/listen closed (1008) Idle timeout: no audio for 60s'
+  const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+  async function startMeeting(onError = vi.fn()) {
+    live.health = 'ready' // delegate the mic, so only the system lane is ours
+    const session = await startMeetingSession({ appName: 'Zoom', onError })
+    return { session, onError }
+  }
+
+  it('restarts the system lane on an idle close without reporting', async () => {
+    vi.useFakeTimers()
+    const { session, onError } = await startMeeting()
+    laneCbs.system!.onError(new Error(IDLE))
+    await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+    expect(systemStops).toHaveLength(2)
+    expect(laneModes.system).toBe('transcribe')
+    expect(systemStops[0]).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    await session.stop()
+  })
+
+  it('keeps reconnecting past a fourth idle close (budget is MAX_RECONNECT_ATTEMPTS)', async () => {
+    vi.useFakeTimers()
+    const { session, onError } = await startMeeting()
+    for (let i = 0; i < 4; i++) {
+      laneCbs.system!.onError(new Error(IDLE))
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+    }
+    expect(systemStops).toHaveLength(5)
+    expect(onError).not.toHaveBeenCalled()
+    await session.stop()
+  })
+
+  it('a quota close reports at once', async () => {
+    const { session, onError } = await startMeeting()
+    laneCbs.system!.onError(
+      new Error('Omi transcription stopped: free Omi transcription quota is used up (1008)')
+    )
+    await flush()
+    expect(onError).toHaveBeenCalledOnce()
+    expect(systemStops).toHaveLength(1)
+    await session.stop()
+  })
+
+  it('a source error reports at once', async () => {
+    const { session, onError } = await startMeeting()
+    laneCbs.system!.onError(
+      Object.assign(new Error('Requested device not found'), { name: 'NotFoundError' })
+    )
+    await flush()
+    expect(onError).toHaveBeenCalledOnce()
+    expect(systemStops).toHaveLength(1)
+    await session.stop()
   })
 })
