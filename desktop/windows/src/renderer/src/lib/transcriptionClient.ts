@@ -1,5 +1,6 @@
 import { auth } from './firebase'
 import { startOmiListen, type ListenError, type OmiListenHandle } from './omiListenClient'
+export { LISTEN_TRANSPORT_ERROR } from './omiListenClient'
 import type {
   BackendSegment,
   ListenMode,
@@ -46,6 +47,10 @@ export type TranscriptionHandle = {
   stop: () => void
   /** Flush the trailing segment of a 'transcribe' session now (no-op otherwise). */
   finalize: () => void
+  /** Reopen the backend socket in place after a retryable drop; capture keeps
+   *  running and its PCM is buffered across the gap. `onBackend` fires again on
+   *  success; a failure arrives through `onError`. */
+  reconnect: () => void
 }
 
 function segmentToLine(seg: BackendSegment): TranscriptLine {
@@ -92,6 +97,9 @@ function closedMessage(mode: TranscriptionMode, code: number, reason: string): s
  * Absent when the loss came from a typed quota event rather than a close.
  */
 type TranscriptionLoss = { message: string; closeCode?: number }
+
+/** `Error.name` of a connected-then-closed backend socket (onError). */
+export const LISTEN_CLOSED_ERROR = 'ListenClosedError'
 
 type OmiStartOutcome = {
   handle: OmiListenHandle | null
@@ -168,6 +176,11 @@ async function startWithOmi(
       source,
       {
         onConnected: () => {
+          // A reconnect of the live session reports the backend again.
+          if (outcome === 'omi') {
+            cb.onBackend('omi')
+            return
+          }
           readySignaled = true
           maybeSucceed()
         },
@@ -271,6 +284,9 @@ export async function startTranscription(
     (stop) => {
       const err: ListenError = new Error(`Omi transcription stopped: ${stop.message}`)
       if (stop.closeCode !== undefined) err.closeCode = stop.closeCode
+      // The backend socket closed after connecting; capture is still running, so
+      // a caller may reopen this same session with `reconnect()`.
+      err.name = LISTEN_CLOSED_ERROR
       cb.onError(err)
     },
     mode,
@@ -301,6 +317,9 @@ export async function startTranscription(
       } catch {
         /* ignore */
       }
+    },
+    reconnect: (): void => {
+      void active?.reconnect()
     }
   }
 }

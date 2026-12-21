@@ -382,8 +382,16 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
     console.warn('[omi-listen] rejected cross-owner session replacement')
     return
   }
+  const mode: ListenMode = args.mode ?? 'conversation'
   const existing = sessions.get(args.sessionId)
-  if (existing) {
+  // WIN-AUDIO-002: a conversation socket that closed keeps its Session (and the PCM
+  // fed since the close) so the renderer's reconnect reopens it in place; the new
+  // socket's 'open' flushes that audio in order.
+  const resumed =
+    existing && existing.closed && existing.mode === 'conversation' && mode === 'conversation'
+      ? existing
+      : null
+  if (existing && !resumed) {
     // Already running under the same id — caller bug; tear down to avoid leaks.
     killSession(args.sessionId, existing, 'replace')
   }
@@ -395,7 +403,6 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
       killSessionsForOwner(owner.id)
     })
   }
-  const mode: ListenMode = args.mode ?? 'conversation'
 
   // Push-to-talk is a single-at-a-time gesture. When a new PTT hold opens its
   // connection, close any prior PTT session for the same window — a rapid series of
@@ -429,7 +436,11 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
     headers: byokSttHeaders(buildListenHeaders(args.token, args.deviceIdHash))
   })
   ws.binaryType = 'arraybuffer'
-  const session: Session = {
+  if (resumed) {
+    resumed.ws = ws
+    resumed.closed = false
+  }
+  const session: Session = resumed ?? {
     ws,
     ownerId: owner.id,
     source: args.source,
@@ -447,7 +458,9 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
   }
   sessions.set(args.sessionId, session)
   const t0 = Date.now()
-  console.log(`[omi-listen] start ${args.sessionId} mode=${mode} source=${args.source}`)
+  console.log(
+    `[omi-listen] ${resumed ? 'resume' : 'start'} ${args.sessionId} mode=${mode} source=${args.source}`
+  )
 
   // A non-101 handshake reply — in practice the edge rate limit's 429 in front of
   // /v4/listen. ws's default turns it into a bare "Unexpected server response: N"
@@ -585,10 +598,13 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
   })
 
   ws.on('close', (code, reasonBuf) => {
-    if (session.closed) return
+    // A replaced socket closing late must not touch the session's new socket.
+    if (session.closed || session.ws !== ws) return
     session.closed = true
     stopKeepalive(session)
-    sessions.delete(args.sessionId)
+    // Conversation: keep the Session and its buffered PCM for the reconnect
+    // (listenStop / killSession still delete). PTT and transcribe end here.
+    if (mode !== 'conversation') sessions.delete(args.sessionId)
     const reason = reasonBuf.toString()
     console.log(
       `[omi-listen] closed ${args.sessionId} mode=${mode} code=${code}${reason ? ` reason=${reason}` : ''}`
@@ -638,9 +654,10 @@ function feedSession(sessionId: string, pcm: ArrayBuffer): void {
     s.ws.send(pcm)
     return
   }
-  // Still connecting (or closing): buffer so pre-OPEN speech isn't dropped. Once
-  // OPEN the 'open' handler flushes these. Bounded — drop oldest past the cap.
-  if (s.ws.readyState === WebSocket.CONNECTING) {
+  // Still connecting, or a closed conversation socket awaiting its reconnect:
+  // buffer so that speech isn't dropped. The next 'open' flushes these. Bounded —
+  // drop oldest past the cap. (The E2E stub is CLOSED but not `closed`: it counts only.)
+  if (s.ws.readyState === WebSocket.CONNECTING || (s.closed && s.mode === 'conversation')) {
     const chunk = Buffer.from(pcm)
     s.pending.push(chunk)
     s.pendingBytes += chunk.byteLength

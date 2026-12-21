@@ -13,6 +13,7 @@ type Call = {
 const calls: Call[] = []
 const stop = vi.fn()
 const finalizeHandle = vi.fn()
+const reconnect = vi.fn()
 
 // Preserve the module's real exports and mock only startTranscription.
 vi.mock('../lib/transcriptionClient', async (importOriginal) => {
@@ -27,7 +28,7 @@ vi.mock('../lib/transcriptionClient', async (importOriginal) => {
         clientConversationId?: string
       ) => {
         calls.push({ source, cb, mode, clientConversationId })
-        return { stop, finalize: finalizeHandle }
+        return { stop, finalize: finalizeHandle, reconnect }
       }
     )
   }
@@ -103,6 +104,9 @@ import {
 const PAST_BACKOFF_MS = 240_000
 // The first rung, with rand pinned to 0: 5s - 20%.
 const FIRST_RUNG_MS = 4_000
+// The second rung, with rand pinned to 0: 15s - 20%.
+const SECOND_RUNG_MS = 12_000
+import { LISTEN_CLOSED_ERROR, LISTEN_TRANSPORT_ERROR } from '../lib/transcriptionClient'
 
 const insertLocalConversation = vi.fn(async (_row: unknown) => {})
 const notifyConversationsChanged = vi.fn()
@@ -121,6 +125,7 @@ beforeEach(() => {
   calls.length = 0
   storeSegments.length = 0
   stop.mockClear()
+  reconnect.mockClear()
   syncLocalConversation.mockClear()
   insertLocalConversation.mockClear()
   notifyConversationsChanged.mockClear()
@@ -515,6 +520,104 @@ describe('startLiveMicSession — conversation finalize', () => {
     // Still live: no stop, no abandonment, and well past any grace delay.
     await vi.advanceTimersByTimeAsync(FINALIZE_GRACE_MS * 4)
     expect(finalizePost).not.toHaveBeenCalled()
+    ctrl.stop()
+  })
+})
+
+// WIN-AUDIO-002: a connected-then-closed socket reopens the SAME session in place,
+// so capture keeps feeding and the main process buffers PCM across the backoff.
+describe('startLiveMicSession in-place reconnect', () => {
+  const closed = (message = 'Omi transcription stopped: Omi /v4/listen closed (1006)'): Error =>
+    Object.assign(new Error(message), { name: LISTEN_CLOSED_ERROR })
+
+  it('reconnects the live handle instead of restarting the lane', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    latest().cb.onError(closed())
+    await vi.advanceTimersByTimeAsync(FIRST_RUNG_MS - 1)
+    expect(reconnect).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reconnect).toHaveBeenCalledOnce()
+    expect(stop).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(1)
+    // The reconnected socket reports the backend on the first call's callbacks.
+    latest().cb.onBackend('omi')
+    expect(getLiveMicSessionHealth()).toBe('ready')
+    ctrl.stop()
+  })
+
+  it('keeps backing off across in-place reconnects, then stops and rescues', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 1; i < MAX_CONSECUTIVE_FAILURES; i++) {
+      latest().cb.onBackend('omi')
+      latest().cb.onError(closed())
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+    }
+    expect(reconnect).toHaveBeenCalledTimes(MAX_CONSECUTIVE_FAILURES - 1)
+    expect(stop).not.toHaveBeenCalled()
+    // The breaker opens: the session is torn down (rescue + pause), not reopened.
+    latest().cb.onError(closed())
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(stop).toHaveBeenCalledOnce()
+    expect(reconnect).toHaveBeenCalledTimes(MAX_CONSECUTIVE_FAILURES - 1)
+    expect(getLiveMicSessionHealth()).toBe('failed')
+    ctrl.stop()
+  })
+
+  it('a failed reopen handshake retries in place instead of tearing down the session', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    latest().cb.onError(closed())
+    await vi.advanceTimersByTimeAsync(FIRST_RUNG_MS)
+    expect(reconnect).toHaveBeenCalledOnce()
+    // The reopen fails its handshake (ECONNREFUSED) while the network is still down.
+    latest().cb.onError(
+      Object.assign(new Error('connect ECONNREFUSED'), { name: LISTEN_TRANSPORT_ERROR })
+    )
+    await vi.advanceTimersByTimeAsync(SECOND_RUNG_MS)
+    expect(reconnect).toHaveBeenCalledTimes(2)
+    expect(stop).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(1)
+    ctrl.stop()
+  })
+
+  it('a failed reopen reporting both error and close spends one retry attempt', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    latest().cb.onError(closed())
+    await vi.advanceTimersByTimeAsync(FIRST_RUNG_MS)
+    expect(reconnect).toHaveBeenCalledOnce()
+    // ws emits 'error' then 'close' for one failed handshake; the close of a session
+    // that was ready once arrives as a post-connect close.
+    latest().cb.onError(
+      Object.assign(new Error('connect ECONNREFUSED'), { name: LISTEN_TRANSPORT_ERROR })
+    )
+    latest().cb.onError(closed())
+    // One failure schedules one reopen (2nd rung); the duplicate schedules none.
+    await vi.advanceTimersByTimeAsync(SECOND_RUNG_MS)
+    expect(reconnect).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(SECOND_RUNG_MS)
+    expect(reconnect).toHaveBeenCalledTimes(2)
+    expect(getLiveMicSessionHealth()).not.toBe('failed')
+    expect(stop).not.toHaveBeenCalled()
+    ctrl.stop()
+  })
+
+  it('a quota close stops the handle and never reconnects', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    latest().cb.onError(
+      closed('Omi transcription stopped: free Omi transcription quota is used up (1008)')
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(stop).toHaveBeenCalledOnce()
+    expect(reconnect).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(1)
     ctrl.stop()
   })
 })

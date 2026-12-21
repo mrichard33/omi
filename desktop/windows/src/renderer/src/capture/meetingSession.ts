@@ -245,6 +245,7 @@ export async function startMeetingSession(args: {
         throw error
       }
       startingHandles.add(handle)
+      if (source === 'system') systemHandle = handle
       return handle
     })
 

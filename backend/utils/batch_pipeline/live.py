@@ -23,6 +23,7 @@ import time
 from utils.conversations.v3.live import FINISH_RECORDING_FIELD
 from utils.conversations import phase_shadow
 
+from config.capture_retention import RETAINED_AT
 from database import record_pause_custody as custody
 from config.record_wal_storage import canonical_regional_bucket
 from config.go_batch import external_native_record_candidate, protected_native_record_enabled
@@ -829,6 +830,8 @@ async def admit_recording(store, pending, *, now=None, provider_outbox_factory=N
 
     _admission_stage.set('barrier')
     current = await run_blocking(db_executor, read_current)
+    if RETAINED_AT in current:
+        return {'outcome': 'go_held'}
     try:
         record_barrier = require_record_audio_barrier(current)
     except ValueError:
@@ -1349,9 +1352,7 @@ async def drain_recordings(store, *, provider_outbox_factory=None, metrics=None,
         _admission_stage.reset(stage)
         if progressed:
             admitted += 1
-        if expired and barrier_open and metrics is not None:
-            # This counter and its alert are scoped to record_barrier_aged; a
-            # record_admission_refused letter is counted as attempt outcome=expired.
+        if expired and metrics is not None:
             metrics.record_dead_letter.inc()
         if barrier_open and metrics is not None and barrier_cause_metrics_enabled():
             _observe_barrier_refusal(metrics.record_barrier_refusals, barrier_error)
