@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { AboutTab } from './AboutTab'
 import { SettingsSearchProvider } from '../SettingsSearchProvider'
 
@@ -91,6 +91,46 @@ describe('AboutTab', () => {
     await waitFor(() => expect(screen.getByText(/no longer staged/)).toBeTruthy())
     expect(quitApp).not.toHaveBeenCalled()
     expect(screen.queryByText('Restart to update')).toBeNull()
+  })
+
+  it('does not restore a stale pending version over a fresh download', async () => {
+    let finish!: () => void
+    getPendingUpdate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ version: '2.0.0' })
+      })
+    )
+    renderTab()
+    act(() => onUpdateReady.mock.calls[0][0]({ version: '3.0.0' }))
+    await act(async () => finish())
+    expect(screen.getByText(/Version 3.0.0 is ready/)).toBeTruthy()
+    expect(screen.queryByText(/Version 2.0.0 is ready/)).toBeNull()
+  })
+
+  it('hides a check result when the initial staged update arrives late', async () => {
+    let finish!: () => void
+    getPendingUpdate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ version: '2.0.0' })
+      })
+    )
+    checkForUpdates.mockResolvedValue({ status: 'update-available', version: '2.0.0' })
+    renderTab()
+    fireEvent.click(screen.getByText('Check for updates'))
+    await screen.findByText(/downloading in the background/)
+    await act(async () => finish())
+    expect(screen.getByText('Restart to update')).toBeTruthy()
+    expect(screen.queryByText(/downloading in the background/)).toBeNull()
+  })
+
+  it('stops reporting a download once the update is staged', async () => {
+    checkForUpdates.mockResolvedValue({ status: 'update-available', version: '2.0.0' })
+    renderTab()
+    fireEvent.click(screen.getByText('Check for updates'))
+    await screen.findByText(/downloading in the background/)
+    act(() => onUpdateReady.mock.calls[0][0]({ version: '2.0.0' }))
+    expect(screen.getByText('Restart to update')).toBeTruthy()
+    expect(screen.queryByText(/downloading in the background/)).toBeNull()
   })
 
   // 'busy' is NOT 'not-staged': the update is still there and still installs on

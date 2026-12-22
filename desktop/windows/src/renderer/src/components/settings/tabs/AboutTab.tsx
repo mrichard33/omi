@@ -13,7 +13,7 @@
 // Privacy Policy is intentionally not a link here: Omi's privacy content lives in
 // the dedicated Privacy tab, and there is no confirmed standalone public URL to
 // link without guessing.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Info,
   Globe,
@@ -59,6 +59,17 @@ export function AboutTab(): React.JSX.Element {
   const [pending, setPending] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [checkMsg, setCheckMsg] = useState<string | null>(null)
+  // Bumped whenever a staged update supersedes in-flight results, so a late
+  // getPendingUpdate or check reply cannot overwrite newer state.
+  const revision = useRef(0)
+
+  // A staged update makes any check result moot ("downloading…" is stale).
+  const stage = (version: string): void => {
+    revision.current++
+    setChecking(false)
+    setCheckMsg(null)
+    setPending(version)
+  }
 
   useEffect(() => {
     void window.omi?.getAppVersion?.().then((v) => {
@@ -68,13 +79,18 @@ export function AboutTab(): React.JSX.Element {
     })
     // The one-shot update:ready event usually fires while Settings is unmounted —
     // query the staged update on mount, and also subscribe for the live case.
-    void window.omi?.getPendingUpdate?.().then((p) => {
-      if (p?.version) setPending(p.version)
-    })
-    return window.omi?.onUpdateReady?.((info) => setPending(info.version))
+    const requested = revision.current
+    void window.omi
+      ?.getPendingUpdate?.()
+      .then((p) => {
+        if (requested === revision.current && p?.version) stage(p.version)
+      })
+      .catch(() => {})
+    return window.omi?.onUpdateReady?.((info) => stage(info.version))
   }, [])
 
   const checkForUpdates = async (): Promise<void> => {
+    const requested = revision.current
     setChecking(true)
     setCheckMsg(null)
     try {
@@ -84,9 +100,9 @@ export function AboutTab(): React.JSX.Element {
       // "Update ready / Restart to update" affordance made the button quit the
       // app with nothing staged, so it reopened on the same version (#10509).
       // The staged state comes from main alone (getPendingUpdate/onUpdateReady).
-      if (res) setCheckMsg(checkResultMessage(res))
+      if (requested === revision.current && res) setCheckMsg(checkResultMessage(res))
     } finally {
-      setChecking(false)
+      if (requested === revision.current) setChecking(false)
     }
   }
 
