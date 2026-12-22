@@ -130,6 +130,23 @@ describe('update checks (nothing staged yet)', () => {
     log.mockRestore()
   })
 
+  it.each(['0.9.9', '2.0.0'])(
+    'ignores ineligible feed version %s in a manual check',
+    async (version) => {
+      autoUpdater.checkForUpdates.mockResolvedValueOnce({
+        isUpdateAvailable: false,
+        updateInfo: { version }
+      })
+      autoUpdater.downloadUpdate.mockClear()
+      await expect(checkForUpdatesNow()).resolves.toEqual({
+        status: 'up-to-date',
+        version: '1.0.35-reece.41'
+      })
+      expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled()
+      expect(getPendingUpdate()).toBeNull()
+    }
+  )
+
   it('reports a failed check as an error and never throws', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     autoUpdater.checkForUpdates.mockReset()
