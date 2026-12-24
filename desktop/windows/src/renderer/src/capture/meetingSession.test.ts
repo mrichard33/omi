@@ -66,10 +66,17 @@ const PAST_BACKOFF_MS = 34_000
 const live = vi.hoisted(() => ({
   health: 'inactive' as 'inactive' | 'connecting' | 'ready' | 'failed',
   waitForReady: vi.fn(async () => true),
-  listeners: [] as Array<(health: 'inactive' | 'connecting' | 'ready' | 'failed') => void>
+  listeners: [] as Array<(health: 'inactive' | 'connecting' | 'ready' | 'failed') => void>,
+  holds: 0
 }))
 vi.mock('./liveMicSession', () => ({
   getLiveMicSessionHealth: () => live.health,
+  holdLiveMicResume: () => {
+    live.holds++
+    return () => {
+      live.holds = 0
+    }
+  },
   waitForLiveMicSessionReady: live.waitForReady,
   onLiveMicSessionHealth: (
     listener: (health: 'inactive' | 'connecting' | 'ready' | 'failed') => void
@@ -417,6 +424,23 @@ describe('startMeetingSession — conversation finalize', () => {
     await vi.advanceTimersByTimeAsync(FINALIZE_GRACE_MS)
     expect(finalizePost).not.toHaveBeenCalled()
     vi.useRealTimers()
+  })
+})
+
+describe('always-on resume while the meeting owns the mic', () => {
+  it('is held from the mic lane opening until stop', async () => {
+    live.health = 'failed'
+    const session = await startMeetingSession({ appName: 'Zoom', onError: vi.fn() })
+    expect(laneModes.mic).toBe('conversation')
+    expect(live.holds).toBe(1)
+    await session.stop()
+    expect(live.holds).toBe(0)
+  })
+
+  it('is released when the meeting fails to start', async () => {
+    systemShouldFail = true
+    await expect(startMeetingSession({ appName: 'Zoom', onError: vi.fn() })).rejects.toThrow()
+    expect(live.holds).toBe(0)
   })
 })
 

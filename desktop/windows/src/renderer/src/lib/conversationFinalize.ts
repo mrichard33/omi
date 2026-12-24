@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios'
 import { omiApi } from './apiClient'
-import type { CloudConversation } from './conversationTypes'
+import type { Conversation as CloudConversation } from './omiApi.generated'
 
 // WHY THIS EXISTS (measured 2026-09-22)
 //

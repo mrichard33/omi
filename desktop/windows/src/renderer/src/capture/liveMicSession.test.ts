@@ -28,11 +28,13 @@ vi.mock('../lib/transcriptionClient', async (importOriginal) => {
         clientConversationId?: string
       ) => {
         calls.push({ source, cb, mode, clientConversationId })
-        return { stop, finalize: finalizeHandle, reconnect }
+        return { stop, finalize: finalizeHandle, reconnect, longReconnectBuffer: flag.longBuffer }
       }
     )
   }
 })
+
+const flag = vi.hoisted(() => ({ longBuffer: true }))
 
 vi.mock('../lib/liveConversation', () => ({
   isConversationBoundary: () => false,
@@ -86,14 +88,17 @@ vi.mock('../lib/apiClient', () => ({
     get: async () => ({ data: [] })
   }
 }))
+const track = vi.hoisted(() => vi.fn())
+vi.mock('../lib/recordingRecovery', () => ({ trackRecordingRecovery: track }))
 
 import {
   getLiveMicSessionHealth,
+  holdLiveMicResume,
   isLiveMicSessionActive,
   startLiveMicSession,
   waitForLiveMicSessionReady
 } from './liveMicSession'
-import { MAX_CONSECUTIVE_FAILURES } from './listenRetryPolicy'
+import { CIRCUIT_PAUSE_MS, MAX_CONSECUTIVE_FAILURES } from './listenRetryPolicy'
 import {
   FINALIZE_GRACE_MS,
   __resetConversationFinalizeStateForTests
@@ -106,6 +111,7 @@ const PAST_BACKOFF_MS = 240_000
 const FIRST_RUNG_MS = 4_000
 // The second rung, with rand pinned to 0: 15s - 20%.
 const SECOND_RUNG_MS = 12_000
+import { RESUME_INTERVAL_MS, RESUME_MIN_GAP_MS } from './liveRescue'
 import { LISTEN_CLOSED_ERROR, LISTEN_TRANSPORT_ERROR } from '../lib/transcriptionClient'
 
 const insertLocalConversation = vi.fn(async (_row: unknown) => {})
@@ -122,6 +128,7 @@ beforeEach(() => {
   // Every rung carries ±20% jitter. Pin rand to 0 so each delay is exactly 0.8x its
   // rung and the timing assertions below are arithmetic, not a range.
   vi.spyOn(Math, 'random').mockReturnValue(0)
+  flag.longBuffer = true
   calls.length = 0
   storeSegments.length = 0
   stop.mockClear()
@@ -547,6 +554,117 @@ describe('startLiveMicSession in-place reconnect', () => {
     ctrl.stop()
   })
 
+  const speak = (): void =>
+    latest().cb.onLine({ id: 's1', speaker: 'You', text: 'one two three four five six' })
+
+  it('an outage longer than the silence timeout does not end the session holding its audio', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    // 180s down: every reopen fails, and no text can arrive.
+    for (let s = 0; s < 180; s++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      if (reconnect.mock.calls.length > 0) {
+        reconnect.mockClear()
+        latest().cb.onError(closed())
+      }
+    }
+    expect(stop).not.toHaveBeenCalled()
+    // Back up: the replay gets a full silence window to produce text, then it ends as usual.
+    latest().cb.onBackend('omi')
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(stop).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(stop).toHaveBeenCalledOnce()
+    ctrl.stop()
+  })
+
+  it('a switch change during an outage does not end a session that is holding audio', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    flag.longBuffer = false // the account setting refreshed; this session opened with it on
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(stop).not.toHaveBeenCalled()
+    ctrl.stop()
+  })
+
+  it('starts a fresh conversation on the next silence after the breaker opens', async () => {
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    for (let i = 1; i < MAX_CONSECUTIVE_FAILURES; i++) {
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+      latest().cb.onError(closed())
+    }
+    expect(getLiveMicSessionHealth()).toBe('failed')
+    expect(calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(calls).toHaveLength(2)
+    expect(calls[1].clientConversationId).not.toBe(calls[0].clientConversationId)
+    latest().cb.onBackend('omi')
+    expect(getLiveMicSessionHealth()).toBe('ready')
+    ctrl.stop()
+  })
+
+  // The test above covers a one-off live view and the kill switch: canResume() is false.
+  it('with resuming available, only the breaker probe starts a session, not the silence', async () => {
+    const ctrl = startLiveMicSession(() => true)
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    for (let i = 1; i < MAX_CONSECUTIVE_FAILURES; i++) {
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+      latest().cb.onError(closed())
+    }
+    await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS - 1)
+    expect(calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(2)
+    latest().cb.onBackend('omi')
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(2)
+    ctrl.stop()
+  })
+
+  it('a session the next silence restarted is not replaced when resuming is turned on', async () => {
+    let canResume = false
+    const ctrl = startLiveMicSession(() => canResume)
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    for (let i = 1; i < MAX_CONSECUTIVE_FAILURES; i++) {
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+      latest().cb.onError(closed())
+    }
+    await vi.advanceTimersByTimeAsync(30_000)
+    latest().cb.onBackend('omi')
+    canResume = true
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(2)
+    ctrl.stop()
+  })
+
+  it('kill switch: silence during an outage ends the session as before', async () => {
+    flag.longBuffer = false
+    const ctrl = startLiveMicSession()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onBackend('omi')
+    speak()
+    latest().cb.onError(closed())
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(stop).toHaveBeenCalledOnce()
+    ctrl.stop()
+  })
+
   it('keeps backing off across in-place reconnects, then stops and rescues', async () => {
     const ctrl = startLiveMicSession()
     await vi.advanceTimersByTimeAsync(0)
@@ -619,5 +737,176 @@ describe('startLiveMicSession in-place reconnect', () => {
     expect(reconnect).not.toHaveBeenCalled()
     expect(calls).toHaveLength(1)
     ctrl.stop()
+  })
+})
+
+describe('always-on resume while the reconnect breaker is open', () => {
+  let network: EventTarget
+  let command: (cmd: { type: string }) => void
+  let ctrl: ReturnType<typeof startLiveMicSession>
+
+  beforeEach(() => {
+    track.mockClear()
+    network = new EventTarget()
+    vi.stubGlobal('window', {
+      omi: {
+        insertLocalConversation,
+        notifyConversationsChanged,
+        listenRetryNotice,
+        onCaptureCommand: (cb: typeof command) => {
+          command = cb
+          return () => {
+            command = () => {}
+          }
+        }
+      },
+      addEventListener: network.addEventListener.bind(network),
+      removeEventListener: network.removeEventListener.bind(network)
+    })
+  })
+  afterEach(() => ctrl.stop())
+
+  const networkBack = (): boolean => network.dispatchEvent(new Event('online'))
+
+  async function openBreaker(message = 'outage', canResume = () => true): Promise<void> {
+    ctrl = startLiveMicSession(canResume)
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 1; i < MAX_CONSECUTIVE_FAILURES; i++) {
+      latest().cb.onError(new Error(message))
+      await vi.advanceTimersByTimeAsync(PAST_BACKOFF_MS)
+    }
+    latest().cb.onError(new Error(message))
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
+    expect(getLiveMicSessionHealth()).toBe('failed')
+  }
+
+  it('starts a new session when the network returns, and reports the recovery', async () => {
+    await openBreaker()
+    const lostId = latest().clientConversationId
+    await vi.advanceTimersByTimeAsync(RESUME_MIN_GAP_MS)
+    networkBack()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+    expect(latest().clientConversationId).not.toBe(lostId)
+    latest().cb.onBackend('omi')
+    expect(getLiveMicSessionHealth()).toBe('ready')
+    latest().cb.onLine({ id: 'n1', text: 'back again' })
+    expect(track.mock.calls.map((c) => c[0].outcome)).toEqual(['degraded', 'recovered'])
+    expect(track.mock.calls[1][1]).toEqual({ outage_seconds: 10 })
+  })
+
+  it('starts a new session when the PC wakes', async () => {
+    await openBreaker()
+    await vi.advanceTimersByTimeAsync(RESUME_MIN_GAP_MS)
+    command({ type: 'system-wake' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+  })
+
+  it('probes once per breaker pause while the outage lasts, without restarting the ladder', async () => {
+    await openBreaker()
+    for (let i = 1; i <= 3; i++) {
+      await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS - 1)
+      expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + i - 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + i)
+      latest().cb.onBackend('omi') // an open that drops at once is not recovery
+      latest().cb.onError(new Error('outage'))
+    }
+    expect(track).toHaveBeenCalledOnce() // one outage, one event
+  })
+
+  it('a flapping network cannot retry faster than the minimum gap', async () => {
+    await openBreaker()
+    for (let i = 0; i < 9; i++) {
+      networkBack()
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+  })
+
+  it.each([
+    'Unexpected server response: 403',
+    'Omi transcription stopped: Omi /v4/listen closed (1008) Auth error',
+    'Firebase: Error (auth/user-token-expired).'
+  ])('never retries a sign-in refusal: %s', async (message) => {
+    await openBreaker(message)
+    networkBack()
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
+  })
+
+  it('never retries a quota refusal', async () => {
+    ctrl = startLiveMicSession(() => true)
+    await vi.advanceTimersByTimeAsync(0)
+    latest().cb.onError(new Error('trial_expired'))
+    networkBack()
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(1)
+  })
+
+  // Reece fork: the breaker's probe runs whatever the setting says (a pause is never
+  // terminal). The setting decides only the outage telemetry, and whether the next
+  // silence may restart the lane before the probe.
+  it('with the setting (or the switch) off, reports no outage and still probes once paused', async () => {
+    let on = false
+    await openBreaker('outage', () => on)
+    expect(track).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS - 1)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+    latest().cb.onBackend('omi')
+    latest().cb.onError(new Error('outage'))
+    expect(track).not.toHaveBeenCalled()
+    // Turned on mid-outage: the next probe is still the one that resumes.
+    on = true
+    await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 2)
+  })
+
+  it('does not open a second mic lane next to a meeting that owns the mic', async () => {
+    await openBreaker()
+    const release = holdLiveMicResume()
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
+    release()
+    await vi.advanceTimersByTimeAsync(RESUME_INTERVAL_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+  })
+
+  it('drops a resume attempt that is still connecting when a meeting takes the mic', async () => {
+    await openBreaker()
+    await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+    stop.mockClear()
+    const release = holdLiveMicResume()
+    expect(stop).toHaveBeenCalledOnce()
+    latest().cb.onBackend('omi') // too late: the meeting owns the mic
+    expect(getLiveMicSessionHealth()).toBe('failed')
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+    release()
+    await vi.advanceTimersByTimeAsync(RESUME_INTERVAL_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 2)
+  })
+
+  it('a meeting does not restart capture that a refusal ended', async () => {
+    await openBreaker()
+    await vi.advanceTimersByTimeAsync(CIRCUIT_PAUSE_MS)
+    latest().cb.onError(new Error('trial_expired'))
+    holdLiveMicResume()()
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES + 1)
+  })
+
+  it('stop() (sign-out or setting off) ends the retries', async () => {
+    await openBreaker()
+    ctrl.stop()
+    networkBack()
+    await vi.advanceTimersByTimeAsync(2 * CIRCUIT_PAUSE_MS)
+    expect(calls).toHaveLength(MAX_CONSECUTIVE_FAILURES)
   })
 })

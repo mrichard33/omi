@@ -2,6 +2,8 @@ import { auth } from './firebase'
 import type { BackendSegment, ListenEvent, ListenMode, ListenSource } from '../../../shared/types'
 import { getPreferences } from './preferences'
 import { getWindowsDeviceIdHash } from './clientDevice'
+import { trackEvent } from './analytics'
+import { longReconnectBufferEnabled, refreshLongReconnectBuffer } from './longReconnectBuffer'
 
 /** A listen error, carrying the rejected handshake's status + Retry-After when known. */
 export type ListenError = Error & {
@@ -44,6 +46,8 @@ export type OmiListenHandle = {
    * process and flushed on open. A later 'connected' calls `onConnected` again. A
    * failed reopen arrives as `onError(_, true)`. */
   reconnect: () => Promise<void>
+  /** The long-reconnect-buffer setting this session opened with; it never changes. */
+  longReconnectBuffer: boolean
 }
 
 /** `Error.name` of a backend socket failure (a transport error, or a reconnect that
@@ -55,6 +59,23 @@ const transportError = (message: string): Error =>
   Object.assign(new Error(message), { name: LISTEN_TRANSPORT_ERROR })
 
 let nextSessionId = 1
+
+/** Shared fallback shape: `recovered` = a long outage's audio was replayed,
+ *  `degraded` = some of it was lost. */
+function trackReconnectBuffer(
+  outcome: 'recovered' | 'degraded',
+  reason: 'offline' | 'buffer_full' | 'session_stopped',
+  seconds: { replayed_seconds?: number; dropped_seconds: number }
+): void {
+  trackEvent('fallback_triggered', {
+    component: 'stt_live_session',
+    from: 'live',
+    to: outcome === 'recovered' ? 'replay' : 'none',
+    reason,
+    outcome,
+    ...seconds
+  })
+}
 
 /**
  * Open a v4/listen session for one audio source. The main process owns the
@@ -104,6 +125,12 @@ export async function startOmiListen(
       cb.onSegments(msg.segments)
     } else if (msg.kind === 'event') {
       cb.onEvent(msg.event)
+    } else if (msg.kind === 'replayed') {
+      trackReconnectBuffer(
+        msg.droppedSeconds > 0 ? 'degraded' : 'recovered',
+        msg.droppedSeconds > 0 ? 'buffer_full' : 'offline',
+        { replayed_seconds: msg.replayedSeconds, dropped_seconds: msg.droppedSeconds }
+      )
     } else if (msg.kind === 'error') {
       const err: ListenError = transportError(msg.message)
       // A rejected handshake's status + Retry-After ride on the Error itself so they
@@ -156,6 +183,8 @@ export async function startOmiListen(
   })
 
   const language = getPreferences().language
+  void refreshLongReconnectBuffer()
+  const longReconnectBuffer = mode === 'conversation' && longReconnectBufferEnabled()
   const open = (idToken: string): Promise<void> =>
     window.omi.listenStart({
       sessionId,
@@ -164,7 +193,8 @@ export async function startOmiListen(
       deviceIdHash,
       language,
       mode,
-      clientConversationId
+      clientConversationId,
+      longReconnectBuffer
     })
 
   try {
@@ -180,12 +210,17 @@ export async function startOmiListen(
   window.omi.captureCommand({ type: 'audio-start', sessionId, source })
 
   return {
+    longReconnectBuffer,
     stop: (): void => {
       stopped = true
       unsubMsg()
       unsubCapture()
       window.omi.captureCommand({ type: 'audio-stop', sessionId })
-      void window.omi.listenStop(sessionId)
+      void window.omi.listenStop(sessionId).then((lostSeconds) => {
+        if (lostSeconds > 0) {
+          trackReconnectBuffer('degraded', 'session_stopped', { dropped_seconds: lostSeconds })
+        }
+      })
     },
     finalize: (): void => {
       window.omi.listenFinalize(sessionId)
@@ -194,7 +229,9 @@ export async function startOmiListen(
       if (stopped) return
       try {
         // getIdToken refreshes an expired token; the session may be hours old.
-        await open(await user.getIdToken())
+        const refreshedToken = await user.getIdToken()
+        if (stopped) return
+        await open(refreshedToken)
       } catch (e) {
         if (!stopped) cb.onError(transportError(e instanceof Error ? e.message : String(e)), true)
       }

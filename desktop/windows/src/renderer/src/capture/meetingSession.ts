@@ -33,6 +33,7 @@ import {
 } from './liveRescue'
 import {
   getLiveMicSessionHealth,
+  holdLiveMicResume,
   onLiveMicSessionHealth,
   waitForLiveMicSessionReady
 } from './liveMicSession'
@@ -74,6 +75,7 @@ export async function startMeetingSession(args: {
   const startingHandles = new Set<TranscriptionHandle>()
   let systemHandle: TranscriptionHandle | null = null
   let systemReconnectAttempt = 0
+  let releaseMicHold = (): void => {}
   let systemReconnectTimer: ReturnType<typeof setTimeout> | null = null
   // When the current system-lane socket connected (0 = none); see the per-session
   // budget cut in onSystemLaneError.
@@ -99,6 +101,7 @@ export async function startMeetingSession(args: {
 
   const stopStartingHandles = (): void => {
     stopped = true
+    releaseMicHold()
     if (systemReconnectTimer) clearTimeout(systemReconnectTimer)
     systemReconnectTimer = null
     reconnectAbort.abort()
@@ -265,6 +268,8 @@ export async function startMeetingSession(args: {
       })
     )
   } else if (liveMicHealth !== 'ready') {
+    // This meeting owns the mic until it stops, even if always-on capture could resume.
+    if (!stopped) releaseMicHold = holdLiveMicResume()
     starts.push(startLane('mic', 'conversation'))
   }
 
