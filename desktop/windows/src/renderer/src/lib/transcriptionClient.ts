@@ -51,6 +51,8 @@ export type TranscriptionHandle = {
    *  running and its PCM is buffered across the gap. `onBackend` fires again on
    *  success; a failure arrives through `onError`. */
   reconnect: () => void
+  /** Whether this session holds audio through a long disconnect (fixed when it opened). */
+  longReconnectBuffer: boolean
 }
 
 function segmentToLine(seg: BackendSegment): TranscriptLine {
@@ -304,6 +306,7 @@ export async function startTranscription(
   active = startup.handle
 
   return {
+    longReconnectBuffer: startup.handle.longReconnectBuffer,
     stop: (): void => {
       try {
         active?.stop()

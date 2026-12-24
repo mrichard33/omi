@@ -1068,6 +1068,8 @@ class TestUsersLockEnforcement:
         )
         monkeypatch.setattr(data_export.conversations_db, 'iter_all_conversation_photos', lambda uid: iter(()))
         monkeypatch.setattr(data_export.chat_db, 'iter_all_messages', lambda uid: iter(()))
+        monkeypatch.setattr(data_export, '_list_user_collections', lambda _uid: [])
+        monkeypatch.setattr(data_export, '_iter_user_child_collections', lambda *_args, **_kwargs: iter(()))
 
         memory_service = MagicMock()
         exported_memory = MagicMock(model_dump=MagicMock(return_value={"id": "mem-1"}))
@@ -1162,7 +1164,7 @@ class TestScheduledDailySummaryLockFilter:
         # The account-deletion fences read Firestore; this test owns only the lock filter.
         with patch('utils.other.notifications.try_acquire_daily_summary_lock', return_value=True), patch(
             'utils.other.notifications.account_deletion_blocks_user_work', return_value=False
-        ), patch('utils.other.daily_recap.account_deletion_blocks_user_work', return_value=False):
+        ):
             with patch(
                 'utils.other.notifications.generate_comprehensive_daily_summary',
                 return_value={'headline': 'Test', 'day_emoji': '📅', 'overview': 'ok'},
