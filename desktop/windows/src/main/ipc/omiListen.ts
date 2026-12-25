@@ -160,9 +160,12 @@ export function buildListenEndpoint(
 // timeout"). The renderer VAD gate drops silence before feeding, so a quiet
 // stretch would silently starve the socket and kill live transcription — for a
 // meeting's system lane that is any lull on the remote side. During gated
-// silence we send the documented silence keepalive (b'\x00'*320): on /v4/listen
-// it resets last_activity_time WITHOUT advancing the conversation's finished_at
-// (see docs/.../listen_pusher_pipeline.mdx §6); on transcribe-stream it is 10ms
+// silence we keep the socket alive. On /v4/listen, when the ready event grants
+// text heartbeats, we send `listen_idle_v1` (no invented samples); otherwise the
+// documented silence keepalive (b'\x00'*320), which resets last_activity_time
+// WITHOUT advancing the conversation's finished_at (see
+// docs/.../listen_pusher_pipeline.mdx §6). Transcribe-stream never grants text
+// heartbeats, so it always gets the binary frame: 10ms
 // of silence that resets the audio-idle clock (screen/meeting lanes re-derive
 // wall-clock segment times at arrival — lib/sync/segmentRetention.ts — so the
 // padding doesn't skew them). Never after 'finalize' (the backend closes a
@@ -176,10 +179,9 @@ const SERVICE_CHECK_MS = 15_000 // how often to service the socket (keepalive + 
 // long is a dead/half-open connection TCP hasn't reset — force-close it so the
 // client reconnects. Matches the macOS reference (60s stale threshold).
 const WATCHDOG_STALE_MS = 60_000
-// 320 zero bytes = 10ms of 16kHz mono s16le silence — the exact frame the pipeline
-// contract names. Kept as a fresh Buffer per session send is unnecessary (ws copies
-// on send); a shared frozen frame is fine.
-const KEEPALIVE_FRAME = Buffer.alloc(320)
+// Old servers and the kill switch retain the original binary protocol.
+const LEGACY_KEEPALIVE = Buffer.alloc(320)
+const IDLE_HEARTBEAT = JSON.stringify({ type: 'listen_idle_v1' })
 
 /** Pure decision: should this session emit a silence keepalive now? Only the
  *  long-lived sockets (conversation, and transcribe-stream screen/meeting lanes)
@@ -566,8 +568,12 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
 
   const longReconnectBuffer =
     resumed?.longReconnectBuffer ?? (mode === 'conversation' && args.longReconnectBuffer !== false)
+  const headers = byokSttHeaders(buildListenHeaders(args.token, args.deviceIdHash))
+  if (mode === 'conversation') headers['X-Listen-Idle'] = 'v1'
+  // A reconnect reuses Session and its replay queue, but negotiates afresh.
+  let textHeartbeat = false
   const ws = new WebSocket(url, {
-    headers: byokSttHeaders(buildListenHeaders(args.token, args.deviceIdHash)),
+    headers,
     ...(longReconnectBuffer ? { handshakeTimeout: LISTEN_HANDSHAKE_TIMEOUT_MS } : {})
   })
   ws.binaryType = 'arraybuffer'
@@ -645,7 +651,10 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
     session.lastFeedAt = Date.now()
     session.lastMessageAt = Date.now()
     if (mode !== 'ptt' && !session.keepaliveTimer) {
-      session.keepaliveTimer = setInterval(() => serviceSocket(session), SERVICE_CHECK_MS)
+      session.keepaliveTimer = setInterval(
+        () => serviceSocket(session, textHeartbeat),
+        SERVICE_CHECK_MS
+      )
       session.keepaliveTimer.unref?.() // never keep the process alive just to service a socket
     }
     emit(session.ownerId, { sessionId: args.sessionId, kind: 'connected' })
@@ -711,6 +720,9 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
     }
     if (json && typeof json === 'object' && 'type' in (json as object)) {
       const obj = json as Record<string, unknown>
+      if (obj.type === 'service_status' && obj.status === 'ready') {
+        textHeartbeat = obj.idle_heartbeat === 'v1'
+      }
       const event: ListenEvent = { type: String(obj.type), raw: obj }
       if (event.type === 'service_status') {
         // A terminal STT failure (then close 1011 transcription_service_unavailable)
@@ -772,11 +784,11 @@ function startSession(args: ListenStartArgs, owner: WebContents): void {
 
 /** Periodic service for a long-lived socket: first the watchdog (conversation
  *  only — force-close a dead/half-open socket so the client reconnects), then the
- *  silence keepalive (b'\x00'*320 during gated silence so the backend's inactivity
- *  timer never fires). Keepalives are NOT counted in listenStats — they're
- *  transport padding, not fed audio, so the soak/gate harnesses still see a flat
- *  byte delta across silence. */
-function serviceSocket(s: Session): void {
+ *  silence keepalive (a `listen_idle_v1` text heartbeat when the ready event granted
+ *  it, else b'\x00'*320) so the backend's inactivity timer never fires. Idle
+ *  control never enters the PCM counters (listenStats) or the replay queue, so the
+ *  soak/gate harnesses still see a flat byte delta across silence. */
+function serviceSocket(s: Session, textHeartbeat: boolean): void {
   if (s.closed) return
   if (isSocketStale(s.mode, s.ws.readyState, Date.now() - s.lastMessageAt)) {
     console.log(
@@ -794,7 +806,7 @@ function serviceSocket(s: Session): void {
   }
   if (!shouldSendKeepalive(s.mode, s.ws.readyState, Date.now() - s.lastFeedAt, s.finalized)) return
   try {
-    s.ws.send(KEEPALIVE_FRAME)
+    s.ws.send(textHeartbeat ? IDLE_HEARTBEAT : LEGACY_KEEPALIVE)
   } catch {
     /* ignore — a failing send means the socket is already dying; close will fire */
   }
