@@ -16,6 +16,7 @@ from models.candidate import TaskCreateCandidate
 from models.memory_evidence import MemoryEvidence
 from models.pre_pairing_quarantine import QUARANTINE_EXPIRES_FIELD, QUARANTINE_FIELD, QUARANTINE_REASON, RETENTION_DAYS
 from services.users import data_export
+from services.users import data_export_registry as registry
 from utils.conversations import pre_pairing_quarantine
 from utils.open_loops.daily import ingest_model_loops
 
@@ -109,7 +110,7 @@ class _FakeExportDb:
 
         return _Users()
 
-    def get_all(self, refs, field_paths=None):
+    def get_all(self, refs, field_paths=None, **kwargs):
         return [ref.get() for ref in refs]
 
 
@@ -151,7 +152,7 @@ def export_env(monkeypatch):
     return _configure
 
 
-def test_surface_6_and_7_retrieval_and_dsar_export_exclude_quarantined_and_source_recordings(export_env):
+def test_surface_6_and_7_retrieval_and_dsar_export_exclude_quarantined_and_source_recordings(export_env, monkeypatch):
     now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
     anchor = now - timedelta(minutes=30)
     q_doc = _doc('conv-q-1', started_at=anchor - timedelta(hours=5), quarantined=True)
@@ -175,6 +176,7 @@ def test_surface_6_and_7_retrieval_and_dsar_export_exclude_quarantined_and_sourc
     # Surface 6: raw internal get_conversation sees q_doc for V3 idempotence while user/retrieval readers drop it
     internal_doc = conversations_db.get_conversation('owner-synth', 'conv-q-1', firestore_client=db)
     assert internal_doc is not None and internal_doc['id'] == 'conv-q-1'
+    monkeypatch.setattr(conversations_db.conversation_markers, 'deleted_ids', lambda uid, ids, **kwargs: set())
     visible_batch = conversations_db.get_conversations_by_id(
         'owner-synth', ['conv-ok-1', 'conv-q-1'], include_discarded=True
     )
@@ -359,6 +361,8 @@ def test_deleted_words_appear_nowhere_in_the_export(export_env, monkeypatch, pat
         monkeypatch.setattr(conversation_tombstones, 'is_deleted', lambda uid, cid: False)
         rows.append(source)
     export_env(start - timedelta(days=1), {row['id']: row for row in rows}, rows)
+    # The sections kept out of the file for now are judged here as they will be read.
+    monkeypatch.setattr(registry, 'USER_COLLECTIONS', {**registry.USER_COLLECTIONS, **registry.WITHHELD})
     stored: dict[str, list[dict]] = {}
     for cid, words in (('cut', 'erased sentence'), ('whole', 'intact sentence')):
         for name, row in _rows_about(cid, words).items():
