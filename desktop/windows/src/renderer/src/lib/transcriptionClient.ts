@@ -121,7 +121,8 @@ async function startWithOmi(
   onLost: (stop: TranscriptionLoss) => void,
   mode: TranscriptionMode,
   clientConversationId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mayOpen?: () => boolean
 ): Promise<OmiStartOutcome> {
   if (!auth.currentUser) {
     return {
@@ -229,7 +230,8 @@ async function startWithOmi(
         }
       },
       mode,
-      clientConversationId
+      clientConversationId,
+      mayOpen
     )
       .then((h) => {
         // startOmiListen resolves as soon as the WS is *created* — long before
@@ -276,7 +278,8 @@ export async function startTranscription(
   cb: TranscriptionCallbacks,
   mode: TranscriptionMode = 'conversation',
   clientConversationId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mayOpen?: () => boolean
 ): Promise<TranscriptionHandle> {
   let active: OmiListenHandle | null = null
 
@@ -293,7 +296,8 @@ export async function startTranscription(
     },
     mode,
     clientConversationId,
-    signal
+    signal,
+    mayOpen
   )
 
   if (!startup.handle) {

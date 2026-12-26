@@ -23,9 +23,18 @@
 // (remote-side) transcript. The mic side is backend-owned (its own cloud
 // conversation, via either the continuous session or this meeting's mic lane), so
 // saving mic lines here too would duplicate it.
-import { startTranscription, type TranscriptionHandle } from '../lib/transcriptionClient'
+import { auth, onAuthStateChanged } from '../lib/firebase'
+import { captureOwner } from '../lib/ownerGuard'
+import {
+  LISTEN_CLOSED_ERROR,
+  LISTEN_TRANSPORT_ERROR,
+  startTranscription,
+  type TranscriptionHandle
+} from '../lib/transcriptionClient'
 import { classifyTranscriptionStop } from '../../../shared/transcriptionStop'
 import {
+  canResumeAfterOutage,
+  connectionWasStable,
   isRateLimitedDropError,
   isRetryableDropError,
   MAX_RECONNECT_ATTEMPTS,
@@ -61,6 +70,12 @@ export function formatMeetingTranscript(system: TranscriptLine[]): string {
     .trim()
 }
 
+// The transcribe stream closes 1008 `Idle timeout: no audio for 60s` when the
+// system lane is quiet (nobody speaking, VAD gate closed). That is not a failure:
+// the system lane reopens through its reconnect budget (onSystemLaneError). The
+// mic lane resumes its own /v4/listen session, which an idle close has ended.
+const IDLE_CLOSE = /Idle timeout: no audio for \d+s/
+
 export async function startMeetingSession(args: {
   appName: string
   onError: (message: string) => void
@@ -76,6 +91,8 @@ export async function startMeetingSession(args: {
   let systemHandle: TranscriptionHandle | null = null
   let systemReconnectAttempt = 0
   let releaseMicHold = (): void => {}
+  let offLiveMicHealth = (): void => {}
+  let offSession = (): void => {}
   let systemReconnectTimer: ReturnType<typeof setTimeout> | null = null
   // When the current system-lane socket connected (0 = none); see the per-session
   // budget cut in onSystemLaneError.
@@ -83,28 +100,69 @@ export async function startMeetingSession(args: {
   // Cancels an in-flight reconnect startup on stop(), so a late socket/loopback
   // doesn't linger for the connect timeout after the meeting ended.
   const reconnectAbort = new AbortController()
+  // A meeting ends with its session: both lanes and the local save need the account that
+  // started it.
+  const startedBy = auth.currentUser?.uid ?? null
+  const sameOwner = captureOwner()
 
   // MIC-LANE CONVERSATION (only when this meeting opens the mic lane itself).
-  // The backend adopts a client-proposed id verbatim, so proposing one is what
-  // lets the meeting name its own conversation when the meeting ends — /v4/listen
-  // otherwise only finalizes on a clean 1000 close (backend/routers/listen/
-  // runtime.py), and a meeting that ended on a dropped socket sat at
+  // One server conversation for the meeting's microphone, however often it
+  // reconnects. The backend adopts a client-proposed id verbatim, so proposing one
+  // is also what lets the meeting name its own conversation when the meeting ends
+  // — /v4/listen otherwise only finalizes on a clean 1000 close (backend/routers/
+  // listen/runtime.py), and a meeting that ended on a dropped socket sat at
   // "Processing" until someone opened the web app.
   //
   // When the mic is DELEGATED to the always-on continuous session (the C6 case
-  // below), this stays null: that conversation keeps recording after the meeting
-  // ends, and finalizing it here would cut a live recording in half. The
-  // continuous session owns its own finalize.
+  // below), micConversationId stays null: that conversation keeps recording after
+  // the meeting ends, and finalizing it here would cut a live recording in half.
+  // The continuous session owns its own finalize.
   const micClientConversationId = crypto.randomUUID()
   let micConversationId: string | null = null
   let micSegments = 0
+  // Mic-lane reconnect state. `openedAt` stays undefined until the lane first connects.
+  const micDrops: {
+    attempts: number
+    openedAt?: number | null
+    timer?: ReturnType<typeof setTimeout>
+  } = { attempts: 0 }
+  let micHandle: TranscriptionHandle | null = null
+
+  // Reopens the mic lane's own session after its socket dropped, after a pause and a
+  // limited number of times. False means the caller must report the error. Audio
+  // already sent is never resent.
+  const retryMicDrop = (e: Error): boolean => {
+    if (micDrops.openedAt === undefined) return false
+    if (e.name !== LISTEN_CLOSED_ERROR && e.name !== LISTEN_TRANSPORT_ERROR) return false
+    if (IDLE_CLOSE.test(e.message) || !canResumeAfterOutage(e.message, e.name)) return false
+    // One drop can arrive twice: as a transport error, then as the close.
+    if (micDrops.timer) return true
+    if (connectionWasStable(micDrops.openedAt, Date.now())) micDrops.attempts = 0
+    micDrops.openedAt = null
+    if (micDrops.attempts >= MAX_RECONNECT_ATTEMPTS) return false
+    micDrops.attempts++
+    micDrops.timer = setTimeout(
+      () => {
+        micDrops.timer = undefined
+        micHandle?.reconnect()
+      },
+      reconnectDelayJitteredMs(micDrops.attempts, {
+        rateLimited: isRateLimitedDropError(e.message),
+        retryAfterMs: (e as { retryAfterMs?: number }).retryAfterMs
+      })
+    )
+    return true
+  }
 
   const stopStartingHandles = (): void => {
     stopped = true
-    releaseMicHold()
+    clearTimeout(micDrops.timer)
     if (systemReconnectTimer) clearTimeout(systemReconnectTimer)
     systemReconnectTimer = null
     reconnectAbort.abort()
+    releaseMicHold()
+    offLiveMicHealth()
+    offSession()
     for (const handle of startingHandles) {
       try {
         handle.stop()
@@ -114,6 +172,21 @@ export async function startMeetingSession(args: {
     }
   }
   args.signal?.addEventListener('abort', stopStartingHandles, { once: true })
+
+  // The main window reports a new session before this window's own sign-in state follows.
+  const onSession = (uid: string | null): void => {
+    if (stopped || uid === startedBy) return
+    stopStartingHandles()
+    args.onError('the session of this meeting ended')
+  }
+  const offAuth = onAuthStateChanged(auth, (user) => onSession(user?.uid ?? null))
+  const offCommand = window.omi.onCaptureCommand?.((cmd) => {
+    if (cmd.type === 'auth-changed') onSession(cmd.uid)
+  })
+  offSession = () => {
+    offAuth()
+    offCommand?.()
+  }
 
   // SYSTEM-LANE RECONNECT: once live, a dropped system lane reopens a fresh
   // transcribe-stream socket and keeps appending to the same local transcript
@@ -131,6 +204,8 @@ export async function startMeetingSession(args: {
       args.onError(`system: ${e.message}`)
       return
     }
+    // One drop can arrive twice: as a transport error, then as the close.
+    if (systemReconnectTimer) return
     if (systemHandle) {
       startingHandles.delete(systemHandle)
       try {
@@ -171,13 +246,9 @@ export async function startMeetingSession(args: {
     systemReconnectTimer = setTimeout(() => {
       systemReconnectTimer = null
       if (stopped) return
-      startLane('system', 'transcribe', reconnectAbort.signal)
-        .then((handle) => {
-          systemHandle = handle
-        })
-        // A failed reconnect already reported through onSystemLaneError, which
-        // owns the next attempt (or the terminal error).
-        .catch(() => {})
+      // A failed reconnect already reported through onSystemLaneError, which
+      // owns the next attempt (or the terminal error).
+      startLane('system', 'transcribe', reconnectAbort.signal).catch(() => {})
     }, delayMs)
   }
 
@@ -195,6 +266,7 @@ export async function startMeetingSession(args: {
       source,
       {
         onLine: (line) => {
+          if (source === 'mic') micDrops.attempts = 0
           if (stopped || source !== 'system') return
           systemLines.push(line)
           systemReconnectAttempt = 0 // a delivered segment proves the lane is healthy
@@ -202,6 +274,7 @@ export async function startMeetingSession(args: {
         onInterim: () => {},
         onBackend: () => {
           if (source === 'system') systemConnectedAt = Date.now()
+          else micDrops.openedAt = Date.now()
         },
         onSegments: (segs) => {
           if (source === 'mic') micSegments += segs.length
@@ -222,24 +295,27 @@ export async function startMeetingSession(args: {
         },
         onError: (e) => {
           console.warn(`[meeting-session] ${source} lane error:`, e.message)
-          if (source === 'system') onSystemLaneError(e)
-          else if (!stopped) {
-            // The mic lane is terminal (it has no reconnect path) — whatever it
-            // captured is stranded unless we finalize it now.
-            if (
-              micConversationId &&
-              shouldFinalizeAfterClose((e as { closeCode?: number }).closeCode, micSegments)
-            ) {
-              scheduleFinalize(micConversationId, 'abnormal_close')
-              micConversationId = null
-            }
-            args.onError(`${source}: ${e.message}`)
+          if (source === 'system') {
+            onSystemLaneError(e)
+            return
           }
+          if (stopped || retryMicDrop(e)) return
+          // The mic lane gave up — whatever it captured is stranded unless we
+          // finalize it now.
+          if (
+            micConversationId &&
+            shouldFinalizeAfterClose((e as { closeCode?: number }).closeCode, micSegments)
+          ) {
+            scheduleFinalize(micConversationId, 'abnormal_close')
+            micConversationId = null
+          }
+          args.onError(`${source}: ${e.message}`)
         }
       },
       mode,
       source === 'mic' && mode === 'conversation' ? micClientConversationId : undefined,
-      signal
+      signal,
+      () => !stopped && sameOwner()
     ).then((handle) => {
       if (stopped) {
         handle.stop()
@@ -249,15 +325,14 @@ export async function startMeetingSession(args: {
       }
       startingHandles.add(handle)
       if (source === 'system') systemHandle = handle
+      else micHandle = handle
       return handle
     })
 
   // The remote/system side is always captured. The mic lane is opened here only
   // if no continuous mic session already owns the mic (C6) — otherwise we'd open a
   // second, racing /v4/listen for the same audio.
-  const starts: Promise<TranscriptionHandle | null>[] = [
-    startLane('system', 'transcribe').then((handle) => (systemHandle = handle))
-  ]
+  const starts: Promise<TranscriptionHandle | null>[] = [startLane('system', 'transcribe')]
   const liveMicHealth = getLiveMicSessionHealth()
   const delegatedMic = liveMicHealth === 'connecting' || liveMicHealth === 'ready'
   if (liveMicHealth === 'connecting') {
@@ -292,35 +367,31 @@ export async function startMeetingSession(args: {
   }
   args.signal?.removeEventListener('abort', stopStartingHandles)
   live = true
-  // The continuous session passes through 'connecting' on every normal rollover
-  // (silence finalize → new conversation) and on each reconnect attempt, then
-  // returns to 'ready'. Only 'failed' (reconnects exhausted / terminal stop) or
-  // 'inactive' (the session was turned off) means the meeting has lost its mic.
-  const offLiveMicHealth = delegatedMic
-    ? onLiveMicSessionHealth((health) => {
-        if (!stopped && (health === 'failed' || health === 'inactive')) {
-          args.onError('microphone: continuous transcription stopped')
-        }
-      })
-    : () => {}
+  if (delegatedMic && !stopped) {
+    offLiveMicHealth = onLiveMicSessionHealth((health) => {
+      // 'connecting' is that session's own limited reconnect; it ends in ready or failed.
+      if (!stopped && health !== 'ready' && health !== 'connecting') {
+        args.onError('microphone: continuous transcription stopped')
+      }
+    })
+  }
 
   return {
     stop: async (): Promise<void> => {
       if (stopped) return
       stopStartingHandles()
-      offLiveMicHealth()
       // The meeting ended, so the conversation this meeting's own mic lane was
       // writing into is finished — ask the backend to process it rather than
       // trusting the socket's close code. Null when the mic was delegated to the
       // always-on session, which keeps recording and owns its own finalize.
-      if (micConversationId && micSegments > 0) {
+      if (micConversationId && micSegments > 0 && sameOwner()) {
         scheduleFinalize(micConversationId, 'meeting_end')
         micConversationId = null
       }
       const transcript = formatMeetingTranscript(systemLines)
       // Nothing on the system lane worth saving (mic already went to the
       // backend's own conversation pipeline) — skip the empty row.
-      if (!transcript) return
+      if (!transcript || !sameOwner()) return
       await window.omi.insertLocalConversation({
         id: `local-${crypto.randomUUID()}`,
         startedAt,
