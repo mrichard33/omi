@@ -55,6 +55,12 @@ vi.mock('../lib/transcriptionClient', () => ({
   )
 }))
 
+vi.mock('../lib/firebase', () => ({
+  auth: { currentUser: null },
+  onAuthStateChanged: () => () => {}
+}))
+vi.mock('../lib/ownerGuard', () => ({ captureOwner: () => () => true }))
+
 const IDLE_CLOSE =
   'Omi transcription stopped: Omi transcribe-stream closed (1008) Idle timeout: no audio for 60s'
 const DAILY_LIMIT_CLOSE =
