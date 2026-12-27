@@ -62,6 +62,12 @@ const DAILY_LIMIT_CLOSE =
 // Longer than any single jittered backoff step (32s cap + 1s jitter).
 const PAST_BACKOFF_MS = 34_000
 
+vi.mock('../lib/firebase', () => ({
+  auth: { currentUser: null },
+  onAuthStateChanged: () => () => {}
+}))
+vi.mock('../lib/ownerGuard', () => ({ captureOwner: () => () => true }))
+
 // The meeting session defers its mic lane only to a healthy continuous mic (C6).
 const live = vi.hoisted(() => ({
   health: 'inactive' as 'inactive' | 'connecting' | 'ready' | 'failed',

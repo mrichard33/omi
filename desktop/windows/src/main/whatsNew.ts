@@ -6,10 +6,12 @@
 // Changelog source: fragments under changelog/unreleased/ (same schema as
 // desktop/macos/changelog/unreleased/*.json). Until the Windows fragment
 // consolidation script lands, import the notes we intend to surface this build.
+//
+// Two of these lines are untrue while `windows_recording_recovery_kill` is on, so the
+// main window does not ask for the pop-up then (renderer/src/lib/whatsNew.ts).
 import { app } from 'electron'
 import { getAppSettings, setAppSettings } from './appSettings'
-import phase8Fragment from '../../changelog/unreleased/2026-07-phase-8-windows-redesign.json'
-import chatRefreshFragment from '../../changelog/unreleased/2026-08-chat-panel-background-refresh.json'
+import releaseFragment from '../../changelog/unreleased/20261226-whats-new.json'
 import type { WhatsNewPayload } from '../shared/types'
 
 // Fragment schema: { "changes": string[] } or { "change": string }.
@@ -20,10 +22,7 @@ function changesFromFragment(fragment: unknown): string[] {
   return []
 }
 
-const CHANGES: string[] = [
-  ...changesFromFragment(phase8Fragment),
-  ...changesFromFragment(chatRefreshFragment)
-]
+const CHANGES: string[] = changesFromFragment(releaseFragment)
 
 /** Decide whether to show the what's-new toast this launch, advancing the stored
  *  marker as a side effect so it fires at most once per version. Returns the
@@ -41,12 +40,8 @@ export function maybeGetWhatsNew(): WhatsNewPayload | null {
   return { version: current, changes: CHANGES }
 }
 
-/** GitHub releases page for the "View release notes" action. Deliberately still
- *  upstream Omi's PUBLIC releases page — it is where the product's release notes
- *  are written. It is NOT the update feed: this fork updates from the private
- *  mrichard33/omi-desktop-releases (see main/updateFeed.ts), whose releases only
- *  carry installers and would 404 for anyone but its owner. The in-app "what's
- *  new" card is driven by changelog/unreleased/*.json, not by this URL. */
+/** GitHub releases page for the "View release notes" action (the update feed is
+ *  BasedHardware/omi — see electron-builder.yml publish). */
 export function releaseNotesUrl(): string {
   return 'https://github.com/BasedHardware/omi/releases'
 }

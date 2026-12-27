@@ -5,7 +5,7 @@ import {
   type TranscriptionHandle
 } from '../lib/transcriptionClient'
 import { isConversationBoundary, onFinalizeRequest } from '../lib/liveConversation'
-import { transcriptWordCount } from '../lib/retentionRules'
+import { spokenWordCount, transcriptWordCount } from '../lib/retentionRules'
 import { isInjectedLineId } from '../lib/voice/injectedTranscript'
 import { syncLocalConversation } from '../lib/sync/conversationSync'
 import { captureLiveStore } from './liveStore'
@@ -224,8 +224,7 @@ export function startLiveMicSession(canResume: () => boolean = () => false): Liv
     }, SILENCE_MS)
   }
 
-  // Words in the current live transcript (using the same counter the retention
-  // rules use) — trivial blips below this aren't worth finalizing. Injected
+  // Whitespace words in the current live transcript — trivial blips below this aren't worth finalizing. Injected
   // assistant lines (Omi's own words, Phase 6) are EXCLUDED so they can't push
   // an otherwise-trivial human blip over the finalize threshold.
   const liveWordCount = (): number =>
@@ -255,7 +254,7 @@ export function startLiveMicSession(canResume: () => boolean = () => false): Liv
   // the lane has rolled to a fresh one — see the breaker branch in connect().
   const rescue = (segs = retainer.list(), startedAt = conversationStartedAt): void => {
     const transcript = segmentsToTranscript(segs)
-    if (transcriptWordCount(transcript) < MIN_WORDS) return
+    if (spokenWordCount(transcript) < MIN_WORDS) return
     const row: LocalConversation = {
       id: `local-${crypto.randomUUID()}`,
       startedAt,

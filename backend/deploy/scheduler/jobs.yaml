@@ -189,18 +189,18 @@ environments:
         owner: backend/routers/enrichment.py
       - name: recurring-voice-privacy-scrub
         # Prod only. Dev can share the production data plane.
-        # Reconcile after the backfill service is serving the sweep route.
+        # Use backend-sync for the sweep because backend-sync-backfill is scaled to zero.
         region: us-central1
         schedule: "* * * * *"
         time_zone: UTC
         state: ENABLED
         target:
           type: http
-          uri: https://backend-sync-backfill-208440318997.us-central1.run.app/v1/users/recurring-voice-privacy/sweep
+          uri: https://backend-sync-hhibjajaja-uc.a.run.app/v1/users/recurring-voice-privacy/sweep
           method: POST
           oidc:
             service_account: sync-tasks-invoker@based-hardware.iam.gserviceaccount.com
-            audience: https://backend-sync-backfill-208440318997.us-central1.run.app/v2/sync-jobs/run
+            audience: https://backend-sync-hhibjajaja-uc.a.run.app/v2/sync-jobs/run
         retry:
           max_backoff: 3600s
           max_doublings: 5
@@ -379,9 +379,10 @@ environments:
         owner: backend/docs/runbooks/batch-stuck-census.md
       # conversations v3: prod only. Dev's data plane is production Firestore, so a dev sweeper would
       # rebuild real users' conversations with dev code; these jobs are not declared for based-hardware-dev.
+      # Every run rereads the whole list of waiting recordings, so 30 minutes keeps reads near 5M a day.
       - name: conversations-v3-sweep
         region: us-central1
-        schedule: "*/5 * * * *"
+        schedule: "*/30 * * * *"
         time_zone: UTC
         state: ENABLED
         target:
