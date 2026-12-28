@@ -96,7 +96,9 @@ def _delete_client(monkeypatch) -> TestClient:
     monkeypatch.setattr(conversations.conversations_db, 'get_conversation_raw_snapshot', lambda *args, **kwargs: {})
     monkeypatch.setattr(conversations, 'retraction_can_be_skipped', lambda *args, **kwargs: True)
     monkeypatch.setattr(conversations.action_items_db, 'get_action_items_by_conversation', lambda *args, **kwargs: [])
+    monkeypatch.setattr(conversations.action_items_db, 'get_action_items', lambda *a, **k: [])
     monkeypatch.setattr(conversations.action_items_db, 'delete_action_items_for_conversation', MagicMock())
+    monkeypatch.setattr(conversations.wider_delete, 'adds', lambda *args: False)
     app = FastAPI()
     register_account_gate_handlers(app)
     app.include_router(conversations.router)
@@ -323,6 +325,7 @@ def test_lake_failure_answers_retryable_503_with_intent_and_documents_intact(mon
         'uid-delete-contract',
         'conversation-1',
         expected_exists=True,
+        seen_open=False,
         condition=None,
         voice_samples_too=False,
         owes=DeleteScope.EVERYTHING if cascade == 'true' else DeleteScope.CONVERSATION,
