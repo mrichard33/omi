@@ -44,6 +44,11 @@ FIELD_SITES = {
     'utils/conversations/end_checkpoint_receipt.py': [
         ('receipt', 'status', 'status', ('conversation_id', 'segments', 'status', 'through_s')),
     ],
+    # Under GO_RECORDING_STATE_READS, project Go recording_state into the HTTP response only.
+    # Nothing is stored.
+    'utils/conversations/recording_state.py': [
+        ('project', 'status', "'completed'", ('status', 'tile_state')),
+    ],
     # An End answered while its conversation is still open projects processing into the HTTP response
     # only (flag end_open_conversation). Nothing is stored.
     'utils/conversations/v3/end_answer.py': [
@@ -263,6 +268,7 @@ FIELD_SITES = {
             'status',
             "'completed'",
             (
+                'audio_disposition',
                 'failed_segments',
                 'job_id',
                 'lane',
@@ -4946,13 +4952,26 @@ FIELD_SITES = {
             "'pending' if retry_epoch else 'unavailable'",
             ('duration', 'id', 'signed_url', 'status'),
         ),
+        ('_get_audio_urls_via_artifacts', 'status', "'unavailable'", ('status',)),
         ('download_audio_file_response', 'status', "'pending'", ('poll_after_ms', 'status')),
+        ('download_audio_file_response', 'status', "'unavailable'", ('poll_after_ms', 'status')),
         ('download_audio_file_response', 'status', "entry['status']", ('poll_after_ms', 'status')),
+        ('get_audio_signed_urls', 'status', "'unavailable'", ('duration', 'id', 'status')),
+        ('get_audio_signed_urls', 'status', "'unavailable'", ('status',)),
+        ('get_audio_signed_urls', 'status', "'unavailable'", ('status',)),
         ('get_audio_signed_urls', 'status', "entry['status']", ('duration', 'id', 'signed_url', 'status')),
+        (
+            'get_audio_signed_urls',
+            'status',
+            "item.get('status', 'unavailable')",
+            ('duration', 'id', 'signed_url', 'status'),
+        ),
         ('precache_audio_files', 'status', "'no_audio'", ('message', 'status')),
         ('precache_audio_files', 'status', "'started'", ('audio_file_count', 'status')),
         ('precache_audio_files', 'status', "'started'", ('audio_file_count', 'status')),
         ('precache_audio_files', 'status', "'started'", ('audio_file_count', 'status')),
+        ('precache_audio_files', 'status', "'unavailable'", ('message', 'status')),
+        ('precache_audio_files', 'status', "'unavailable'", ('message', 'status')),
     ],
     'utils/sync/retired_handle_ack.py': [
         (
